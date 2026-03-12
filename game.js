@@ -553,7 +553,7 @@ class GameScene extends Phaser.Scene {
 
     this.keys = this.input.keyboard.addKeys({
       w:'W',s:'S',a:'A',d:'D', up:'UP',down:'DOWN',left:'LEFT',right:'RIGHT',
-      r:'R', g:'G',
+      r:'R', g:'G', space:'SPACE',
       one:'ONE',two:'TWO',three:'THREE',four:'FOUR',five:'FIVE',six:'SIX',seven:'SEVEN',eight:'EIGHT',
     });
   }
@@ -996,12 +996,12 @@ class GameScene extends Phaser.Scene {
     this.pShadow.setPosition(this.px+3, this.py+4);
 
     // Aim & fire
+    const nearestForAim = this.nearestEnemy();
     let aimAngle = this.pAngle;
     if (this.rJoy.active && (this.rJoy.dx !== 0 || this.rJoy.dy !== 0)) {
       aimAngle = Math.atan2(this.rJoy.dy, this.rJoy.dx);
-    } else {
-      const nearest = this.nearestEnemy();
-      if (nearest) aimAngle = Phaser.Math.Angle.Between(this.px, this.py, nearest.x, nearest.y);
+    } else if (nearestForAim) {
+      aimAngle = Phaser.Math.Angle.Between(this.px, this.py, nearestForAim.x, nearestForAim.y);
     }
 
     // Barrel graphic
@@ -1013,7 +1013,9 @@ class GameScene extends Phaser.Scene {
     this.barrelGfx.strokePath();
 
     this.fireCd -= delta;
-    if (this.rightFiring && this.fireCd <= 0) this.firePlayer(aimAngle);
+    const autoFire = nearestForAim !== null;
+    const spaceDown = this.keys.space && this.keys.space.isDown;
+    if ((this.rightFiring || autoFire || spaceDown) && this.fireCd <= 0) this.firePlayer(aimAngle);
 
     // Enemies
     for (const e of this.enemies) {
@@ -1083,13 +1085,12 @@ class GameScene extends Phaser.Scene {
       for (const e of this.enemies) {
         if (!e.alive) continue;
         if (Phaser.Math.Distance.Between(b.body.x, b.body.y, e.x, e.y) < e.type.size + 6) {
-          if (b.isRocket) { this.explode(b.body.x, b.body.y); this.cameras.main.shake(300, 0.02); }
-          if (b.isGrenade) { this.grenadeExplode(b.body.x, b.body.y); }
+          if (b.isRocket)  { this.explode(b.body.x, b.body.y); this.cameras.main.shake(300, 0.02); this.damageEnemy(e, b.dmg); }
+          else if (b.isGrenade) { this.grenadeExplode(b.body.x, b.body.y); }
           else { this.damageEnemy(e, b.dmg); }
           if (b.img.active)  b.img.destroy();
           if (b.body.active) b.body.destroy();
           this.pBullets.splice(i, 1);
-          if (!b.isGrenade) this.damageEnemy(e, 0); // already called above for non-grenade
           break;
         }
       }
