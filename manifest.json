@@ -1,0 +1,16 @@
+{
+  "name": "Black Ops",
+  "short_name": "Black Ops",
+  "description": "Call of Duty tarzı top-down nişancı oyunu",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1117",
+  "theme_color": "#1a2a1a",
+  "lang": "tr",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
