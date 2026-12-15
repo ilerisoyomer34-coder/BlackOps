@@ -27,6 +27,10 @@ const GUNS: Record<string, GunP> = {
   ssg: { dur: 1.5, lp: 4800, bpF: 1600, bpQ: 1.1, dec: 0.05, thumpF: 75, thump: 0.9, crack: 1.0, tail: 0.6, tailLp: 1300, tailDec: 0.55 },
   smg: { dur: 0.7, lp: 4500, bpF: 1500, bpQ: 1.2, dec: 0.03, thumpF: 95, thump: 0.6, crack: 0.4, tail: 0.3, tailLp: 1400, tailDec: 0.2 },
   pistol: { dur: 0.8, lp: 5000, bpF: 1700, bpQ: 1.1, dec: 0.03, thumpF: 100, thump: 0.6, crack: 0.7, tail: 0.35, tailLp: 1500, tailDec: 0.25 },
+  deagle: { dur: 1.3, lp: 3600, bpF: 950, bpQ: 0.8, dec: 0.06, thumpF: 62, thump: 1.4, crack: 1.0, tail: 0.65, tailLp: 900, tailDec: 0.5 },
+  shotgun: { dur: 1.5, lp: 2400, bpF: 520, bpQ: 0.6, dec: 0.08, thumpF: 52, thump: 1.7, crack: 0.5, tail: 0.75, tailLp: 650, tailDec: 0.6 },
+  lmg: { dur: 1.1, lp: 3000, bpF: 820, bpQ: 0.85, dec: 0.05, thumpF: 66, thump: 1.2, crack: 0.55, tail: 0.55, tailLp: 850, tailDec: 0.4 },
+  smg45: { dur: 0.8, lp: 3800, bpF: 1100, bpQ: 1.0, dec: 0.035, thumpF: 80, thump: 0.8, crack: 0.45, tail: 0.35, tailLp: 1100, tailDec: 0.25 },
 };
 
 function synthGun(p: GunP) {
@@ -38,10 +42,10 @@ function synthGun(p: GunP) {
   addTo(out, env(lp(noise(n), p.tailLp), 0.02, p.tailDec, 0.012), p.tail * 0.5);
   return norm(reverb(out, 0.25, 1.2), 0.95);
 }
-function synthSuppressed() {
+function synthSuppressed(f = 1400, body = 600) {
   const n = Math.floor(0.5 * SR); const out = new Float32Array(n);
-  addTo(out, env(bp(noise(n), 1400, 0.8), 0.001, 0.035), 1);
-  addTo(out, env(lp(noise(n), 600), 0.001, 0.05), 0.6);
+  addTo(out, env(bp(noise(n), f, 0.8), 0.001, 0.035), 1);
+  addTo(out, env(lp(noise(n), body), 0.001, 0.05), 0.6);
   addTo(out, env(bp(noise(Math.floor(0.03 * SR)), 3500, 3), 0.0005, 0.006), 0.6, 0.02); // slide
   return norm(reverb(out, 0.12), 0.7);
 }
@@ -83,6 +87,9 @@ export class Audio {
     const mk = (name: string, ...arrs: Buf[]) => { this.bufs[name] = arrs.map(a => { const b = c.createBuffer(1, a.length, SR); b.copyToChannel(a as any, 0); return b; }); };
     for (const k in GUNS) mk(k, synthGun(GUNS[k]), synthGun({ ...GUNS[k], bpF: GUNS[k].bpF * 1.08, thumpF: GUNS[k].thumpF * 0.95 }), synthGun({ ...GUNS[k], bpF: GUNS[k].bpF * 0.93 }));
     mk('usps', synthSuppressed(), synthSuppressed());
+    mk('m4s', synthSuppressed(1050, 450), synthSuppressed(1150, 480));
+    mk('pump', seq(0.45, [[click(1700, 0.02), 0, 1], [env(bp(noise(Math.floor(0.1 * SR)), 1300, 1.5), 0.005, 0.03), 0.02, 0.6], [click(2300, 0.015), 0.2, 1.1], [click(900, 0.03), 0.21, 0.8]]));
+    mk('shell', seq(0.25, [[click(2600, 0.01), 0, 1], [click(1100, 0.02), 0.03, 0.8]]));
     for (const s of ['hard', 'soft', 'metal', 'wood', 'water']) mk('step_' + s, step(s), step(s), step(s), step(s));
     mk('knife', norm(env(bp(noise(Math.floor(0.3 * SR)), 2200, 0.5), 0.06, 0.06)), norm(env(bp(noise(Math.floor(0.3 * SR)), 1800, 0.5), 0.05, 0.07)));
     mk('knifehit', seq(0.3, [[click(900, 0.04), 0, 1], [env(lp(noise(Math.floor(0.2 * SR)), 500), 0.001, 0.04), 0, 1]]));

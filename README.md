@@ -59,14 +59,21 @@ Kurulan uygulama tam ekran ve yatay açılır. İlk açılıştan sonra modeller
   - Çömelme tekrarı cezası.
   - Hızın %34'ünün altında tam isabet; counter-strafe ile yaklaşık 80 ms'de durulur.
 - **Askerler:** her takımda bir gerçekçi S.W.A.T. operatörü. CT tarafında siyah klasik S.W.A.T., T tarafında multicam remaster kullanılıyor. Modeller Mateusz Woliński'nin çalışması (CC BY 4.0). 14 animasyon klibi dünya uzayında yeniden hedeflendi (retarget). Animasyon katmanlıdır:
-  - **Alt gövde:** bekleme, yürüme, koşma ve çömelerek yürüme kendi aralarında karışır; adım hızı gerçek hıza kilitli olduğu için ayak kaymaz. Yan adımda kalça dönülen yöne çevrilir, geri giderken adım tersine oynar, zıplama üstte karışır.
+  - **Alt gövde (prosedürel yürüyüş):** ayaklar kayan klip yerine adım adım yere basar. Basan ayak yere kilitlenir, kalkan ayak yay çizerek iner ve bir sonraki adımın tam ortasında kalçanın altına gelecek yere konar; bu yüzden hangi hızda ve yönde olursa olsun ayak kaymaz. Yan adımda bacaklar çapraz adım atar, geri giderken kalça düz kalır. Hız arttıkça adım boyu, adım temposu, havada kalma süresi ve diz kaldırma artar; koşarken topuk arkaya kıvrılır. Topuktan basma ve parmak ucundan itme (ayak bileği yuvarlanması), iki kemikli bacak IK'si, kalçanın adımlarla inip kalkması, yana sallanması ve dönmesi, hızlanınca öne, yana kaçarken yana eğilme, yerinde dönerken ayak düzeltme adımları ve inişte diz bükülmesi vardır. Göğüs adımlarla hafifçe yalpalar.
   - **Üst gövde:** tüfek duruşu, silahın süresine göre ayarlanmış şarjör değiştirme ve bomba kurma.
   - **Nişan çözücü:** omurgayı döndürerek namluyu oyuncunun tam baktığı yöne ve açıya çevirir.
   - **Tutuş:** silah sağ elde gerçek kabza noktasından tutulur, sol el IK ile el kundağına bağlanır.
   - **Ölüm:** tüm vücut animasyonu.
 - **Birinci şahıs kollar:** her takım kendi askerinin eldivenli kollarını görür. Kollar aynı modelden kemik ağırlıklarına göre kesildi ve Blender'da iki seviye yumuşatıldı. İki kemikli IK ve parmak kavrama kullanılıyor. Eller her silahın modelinde ölçülen noktalara oturur (`HAND_ANCHORS`): sağ el kabzayı sarar, işaret parmağı tetiktedir. Sol el tüfeklerde el kundağının altındadır (başparmak solda ileri uzanır, parmaklar sağ yanı sarar), MP9'da ön tutamağı kavrar, tabancalarda sağ eli destekler. Karambit halka işaret parmağında, kanca bıçak yumruğun önünde tutulur. Şarjör değiştirirken sol el şarjörü kavrar. Silah sallanması CS2 tarzıdır: yürüyüşe bağlı bob, koşarken silah alçalır, yana kaçarken eğilir, zıplamada dikey gecikme olur.
 - **Doku kalitesi:** Ayarlar → Görüntü → *Asker doku kalitesi*. Seçenekler: Ultra 4K (orijinal, yaklaşık 1,5 GB VRAM), Yüksek 2K (yaklaşık 0,8 GB) ve Orta 1K (yaklaşık 0,2 GB). Varsayılan seçim bellekten otomatik belirlenir. Ekran kartının belleği biterse oyun bir alt seviyeye geçip sayfayı yeniden yükler.
-- **Silahlar:** AK-47, M4A4, AWP, SSG 08, MP9, USP-S, Glock (yer tutucu), karambit, HE/flaş/sis bombaları ve C4. Çekme, şarjör değiştirme, inceleme ve bomba kurma animasyonları Blender'da hazırlandı.
+- **Silahlar (27):** CS2 satın alma menüsüyle aynı düzen.
+  - Tabancalar: Glock-18, USP-S, P250, Tec-9, Five-SeveN, Desert Eagle.
+  - Hafif makineli: MAC-10, MP9, MP7, UMP-45, P90.
+  - Tüfekler: Galil AR, FAMAS, AK-47, M4A4, M4A1-S (susturuculu), AUG.
+  - Keskin nişancı: SSG 08, AWP. Ağır: Nova, XM1014 (saçmalı, 9 ve 6 saçma), M249 (100 mermi).
+  - Ayrıca karambit, HE/flaş/sis bombaları ve C4.
+  - Yeni 19 model Sketchfab'dan, en yüksek çözünürlüklü PBR dokularıyla (renk, normal, metal/pürüz) alındı. Her silahın Blender'da çekme, ateş, şarjör değiştirme ve inceleme animasyonu vardır. Pompalılarda fişek fişek doldurma ve Nova'da pompa animasyonu, P90'da üstten şarjör değiştirme vardır.
+  - Silah dokuları da *doku kalitesi* ayarına uyar: Ultra 2048, Yüksek 1024, Orta 512 piksel. Her silahın GPU bellek bütçesi sınırlıdır.
 - **Haritalar (12):** Sandline, Citadel, Bell Quarter, Reactor, Canalworks, Relic, Sun Temple, Highrise, Rail Depot, Cold Office (rehine), Foundry (arena), Proving Yard (eğitim).
 - **Modlar (6):** Rekabetçi, Sıradan, Kanatçı (2v2), Ölüm Maçı, Silah Yarışı, Antrenman.
 - **Botlar:** A* gezinme ızgarası, harita zekâsı (rota ve tutuş noktaları), takım beyni (yarma ve rotasyon), ekonomiye göre satın alma, bomba kurma ve imha.

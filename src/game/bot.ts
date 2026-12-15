@@ -153,18 +153,30 @@ export function botBuy(g: Game, a: Agent, halfStart: boolean) {
   const r = g.rules; const tryBuy = (id: string) => g.buy(a, id) === null;
   if (r.mode === 'armsrace') return;
   if (r.ffa || r.mode === 'practice') {
-    const pool = ['ak47', 'm4a4', 'ak47', 'm4a4', 'awp', 'mp9', 'ssg08']; const id = pool[Math.floor(Math.random() * pool.length)];
+    const pool = ['ak47', 'm4a4', 'm4a1s', 'ak47', 'galil', 'famas', 'aug', 'awp', 'mp9', 'mp7', 'ump45', 'p90', 'mac10', 'ssg08', 'xm1014', 'nova', 'm249']; const id = pool[Math.floor(Math.random() * pool.length)];
     if (!a.inv.primary) { a.inv.primary = { def: WEAPONS[id], mag: WEAPONS[id].mag, reserve: WEAPONS[id].reserve }; }
     a.armor = 100; a.helmet = true; a.slot = a.bestSlot(); g.equipModel(a); return;
   }
-  const side = a.team; const rifle = side === 'T' ? 'ak47' : 'm4a4'; const pistolRound = halfStart;
+  const side = a.team; const pick = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];
+  const rifle = side === 'T' ? 'ak47' : pick(['m4a4', 'm4a1s']); const cheapRifle = side === 'T' ? 'galil' : 'famas';
+  const smg = side === 'T' ? pick(['mac10', 'mac10', 'ump45', 'mp7', 'p90']) : pick(['mp9', 'mp9', 'ump45', 'mp7', 'p90']);
+  const pistolRound = halfStart;
   const mates = g.agents.filter(o => o.team === side && o !== a);
   if (!a.inv.primary && !pistolRound) {
     const m = a.money;
     if (m >= 5750 && Math.random() < 0.22 && !mates.some(o => o.inv.primary?.def.id === 'awp')) tryBuy('awp');
+    else if (m >= 7000 && Math.random() < 0.04) tryBuy('m249');
+    else if (side === 'CT' && m >= WEAPONS.aug.price + 650 && Math.random() < 0.18) tryBuy('aug');
     else if (m >= WEAPONS[rifle].price + 650) tryBuy(rifle);
-    else if (m >= 2350 && Math.random() < 0.3) tryBuy('ssg08');
-    else if (m >= 1900 && (g.lossStreak[side] >= 2 || Math.random() < 0.35)) tryBuy('mp9');
+    else if (m >= WEAPONS[cheapRifle].price + 650 && Math.random() < 0.65) tryBuy(cheapRifle);
+    else if (m >= 2350 && Math.random() < 0.25) tryBuy('ssg08');
+    else if (m >= 1700 && Math.random() < 0.12) tryBuy(Math.random() < 0.6 ? 'nova' : 'xm1014');
+    else if (m >= WEAPONS[smg].price + 650 && (g.lossStreak[side] >= 2 || Math.random() < 0.35)) tryBuy(smg);
+  }
+  // pistol upgrades: pistol rounds and saves
+  if (!a.inv.primary && a.money >= 700 && Math.random() < (pistolRound ? 0.35 : 0.5)) {
+    const pistols = side === 'T' ? ['p250', 'tec9', 'deagle'] : ['p250', 'fiveseven', 'deagle']; const id = pick(pistols);
+    if (a.money >= WEAPONS[id].price + (pistolRound ? 0 : 300)) tryBuy(id);
   }
   if (a.money >= 1000 && !pistolRound) tryBuy('helmet'); else if (a.money >= 650 && (pistolRound ? Math.random() < 0.5 : true)) tryBuy('kevlar');
   if (side === 'CT' && a.money >= 400 && Math.random() < (pistolRound ? 0.3 : 0.5)) tryBuy('kit');

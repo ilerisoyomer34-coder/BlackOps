@@ -299,8 +299,8 @@ export class Game {
     const kind = s === 'metal' ? 'metal' : s === 'wood' ? 'wood' : s === 'water' ? 'water' : (s === 'sand' || s === 'dirt' || s === 'grass' || s === 'carpet' || s === 'snow') ? 'soft' : 'hard';
     this.sound(a.pos, 'step_' + kind, 22, a, a === this.player ? 0.35 : 0.8);
   }
-  sound(pos: THREE.Vector3, name: string, radius: number, src: Agent | null, vol = 1) {
-    audio.play(name, src === this.player ? null : pos, { vol, range: radius });
+  sound(pos: THREE.Vector3, name: string, radius: number, src: Agent | null, vol = 1, delay = 0) {
+    audio.play(name, src === this.player ? null : pos, { vol, range: radius, delay });
     bus.emit('sound', { pos: pos.clone(), radius, src, name });
     if (src) for (const b of this.agents) if (b.isBot && b.alive && b !== src && b.brain && this.enemies(b, src) && b.pos.distanceTo(pos) < radius) b.brain.heard = { pos: pos.clone(), t: this.time };
   }
@@ -359,10 +359,15 @@ export class Game {
   startReload(a: Agent, w: WeaponInst) {
     a.reloadUntil = this.time + w.def.reload; a.reloadStart = this.time; a.scope = 0;
     if (a === this.player) bus.emit('reload', { def: w.def, dur: w.def.reload });
-    const p = a.pos.clone(); const isPistol = w.def.category === 'pistol';
-    audio.play('magout', a === this.player ? null : p, { vol: 0.7, delay: w.def.reload * 0.18 });
-    audio.play('magin', a === this.player ? null : p, { vol: 0.8, delay: w.def.reload * 0.62 });
-    audio.play(isPistol ? 'slide' : 'bolt', a === this.player ? null : p, { vol: 0.8, delay: w.def.reload * 0.85 });
+    const p = a.pos.clone(); const isPistol = w.def.category === 'pistol'; const at = a === this.player ? null : p;
+    if (w.def.category === 'shotgun') {
+      for (let i = 0; i < 4; i++) audio.play('shell', at, { vol: 0.8, delay: w.def.reload * (0.24 + i * 0.2) });
+      if (w.def.id === 'nova') audio.play('pump', at, { vol: 0.8, delay: w.def.reload * 0.93 });
+    } else {
+      audio.play('magout', at, { vol: 0.7, delay: w.def.reload * 0.18 });
+      audio.play('magin', at, { vol: 0.8, delay: w.def.reload * 0.62 });
+      audio.play(isPistol ? 'slide' : 'bolt', at, { vol: 0.8, delay: w.def.reload * 0.85 });
+    }
     if (a.isBot) bus.emit('sound', { pos: p, radius: 10, src: a, name: 'reload' });
   }
 
@@ -388,22 +393,31 @@ export class Game {
     if (d.recoil) { const pat = d.recoil.pattern; const p = pat[Math.min(a.shots, pat.length - 1)]; a.recoil.set(p[1], p[0]); }
     a.shots++; a.fireInacc += d.inacc.fire;
     if (d.scope && a.scope > 0 && d.category === 'sniper') { /* scoped shot: unscope after bolt */ if (d.cycle > 1) setTimeout(() => { }, 0); }
-    const origin = a.eye(_v1.clone()); const dir = this.spreadDir(a, w, _v2.clone());
-    const hit = this.trace(origin, dir, d.range, a);
-    // tracer + muzzle
-    const muz = a === this.player ? this.playerMuzzle(origin, dir) : (a.model ? a.model.muzzleWorld(new THREE.Vector3(), a.model.muzzleLocal) : origin.clone());
-    const end = origin.clone().addScaledVector(dir, hit ? hit.t : d.range);
-    if (!d.suppressed && (a !== this.player || a.shots % 2 === 1)) this.fx.tracer(muz, end);
-    if (a !== this.player && !d.suppressed) this.fx.muzzle(muz, d.category === 'sniper' ? 0.6 : 0.4);
+    const origin = a.eye(_v1.clone()); const aim = this.spreadDir(a, w, _v2.clone());
+    const muz = a === this.player ? this.playerMuzzle(origin, aim) : (a.model ? a.model.muzzleWorld(new THREE.Vector3(), a.model.muzzleLocal) : origin.clone());
+    if (a !== this.player && !d.suppressed) this.fx.muzzle(muz, d.category === 'sniper' || d.category === 'shotgun' ? 0.6 : 0.4);
     if (a === this.player) { bus.emit('fired', { def: d }); if (d.scope && a.scope > 0) { a.scope = 0; (a as any).rescope = now + d.cycle; } }
     this.sound(a.pos.clone().setY(a.pos.y + 1.4), d.sound, d.suppressed ? 14 : 70, a, a === this.player ? 0.55 : 1);
-    if (hit) {
+    if (d.id === 'nova') this.sound(a.pos.clone().setY(a.pos.y + 1.4), 'pump', 8, a, a === this.player ? 0.6 : 0.8, d.cycle * 0.35);
+    // shotguns fire a cone of pellets around the (inaccuracy-perturbed) aim; damage is summed per victim and body part
+    const n = d.pellets || 1; const dealt = new Map<Agent, Map<string, number>>();
+    const right = new THREE.Vector3(), up = new THREE.Vector3();
+    if (n > 1) { right.crossVectors(aim, _v3.set(0, 1, 0)).normalize(); up.crossVectors(right, aim).normalize(); }
+    for (let i = 0; i < n; i++) {
+      const dir = aim.clone();
+      if (n > 1) { const r = (d.pelletSpread || 40) / 1000 * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2; dir.addScaledVector(right, Math.cos(t) * r).addScaledVector(up, Math.sin(t) * r).normalize(); }
+      const hit = this.trace(origin, dir, d.range, a);
+      const end = origin.clone().addScaledVector(dir, hit ? hit.t : d.range);
+      if (!d.suppressed && (n > 1 ? i < 3 : (a !== this.player || a.shots % 2 === 1))) this.fx.tracer(muz, end);
+      if (!hit) continue;
       if (hit.agent) {
-        const dist = hit.t / UNITS; let dmg = d.damage * Math.pow(d.rangeMod, dist / 500);
-        this.damage(hit.agent, a, dmg, hit.group!, d, dir);
-        this.fx.hitPuff(end, dir, hit.group === 'head');
-      } else this.fx.impact(end, new THREE.Vector3(hit.nx, hit.ny, hit.nz), hit.surf as any);
+        const dist = hit.t / UNITS; const dmg = d.damage * Math.pow(d.rangeMod, dist / 500);
+        let m = dealt.get(hit.agent); if (!m) { m = new Map(); dealt.set(hit.agent, m); }
+        m.set(hit.group!, (m.get(hit.group!) || 0) + dmg);
+        if (i < 4 || n === 1) this.fx.hitPuff(end, dir, hit.group === 'head');
+      } else if (n === 1 || i % 2 === 0) this.fx.impact(end, new THREE.Vector3(hit.nx, hit.ny, hit.nz), hit.surf as any);
     }
+    for (const [victim, groups] of dealt) for (const [group, dmg] of groups) if (victim.alive) this.damage(victim, a, dmg, group, d, aim);
   }
   private playerMuzzle(origin: THREE.Vector3, dir: THREE.Vector3) {
     const right = _v3.set(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));

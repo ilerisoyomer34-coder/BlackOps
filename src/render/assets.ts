@@ -12,7 +12,11 @@ export const MODEL_FILES: Record<string, string> = {
   ak47: 'assets/models/vm_ak47.json', m4a4: 'assets/models/vm_m4a4.json', awp: 'assets/models/vm_awp.json', usps: 'assets/models/vm_usps.json',
   ssg08: 'assets/models/vm_ssg08.json', mp9: 'assets/models/vm_mp9.json', karambit: 'assets/models/vm_karambit.json', bomb: 'assets/models/vm_c4.json',
 };
+/** Sketchfab weapon pack (tools/blender/make_vm2.py): one self-contained file per texture tier, assets/models/<tier>/vm_<id>.json. */
+export const TIERED_WEAPONS = ['glock', 'p250', 'fiveseven', 'tec9', 'deagle', 'mac10', 'mp7', 'ump45', 'p90', 'galil', 'famas', 'm4a1s', 'aug', 'nova', 'xm1014', 'm249', 'he', 'flash', 'smoke'];
+for (const id of TIERED_WEAPONS) MODEL_FILES[id] = `assets/models/2k/vm_${id}.json`;
 const RIG_OF: Record<string, string> = { ak47: 'ak47', m4a4: 'm4a4', awp: 'awp', usps: 'usps', ssg08: 'ssg08', mp9: 'mp9', karambit: 'knife', bomb: 'c4' };
+for (const id of TIERED_WEAPONS) RIG_OF[id] = id;
 
 // rotation (Y) that brings each model's muzzle to -Z, plus material tweaks
 const FIX: Record<string, { rotY: number; rotX?: number; rotZ?: number; rough?: number; metal?: number; noEmissive?: boolean; hide?: string[] }> = {
@@ -43,6 +47,7 @@ export class Assets {
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
     const loader = new GLTFLoader();
     const files: Record<string, string> = { ...MODEL_FILES }; for (const [k, v] of Object.entries(CHAR_FILES)) files['char:' + k] = v;
+    for (const id of TIERED_WEAPONS) files[id] = `assets/models/${this.texTier}/vm_${id}.json`;
     const ids = Object.keys(files); const total: Record<string, number> = {}; const got: Record<string, number> = {};
     const charGltf: Record<string, any> = {};
     const report = () => { let a = 0, b = 0; for (const k of ids) { a += got[k] || 0; b += total[k] || 400000; } onProgress(Math.min(1, a / b), `${(a / 1048576).toFixed(1)} / ${(b / 1048576).toFixed(1)} MB`); };

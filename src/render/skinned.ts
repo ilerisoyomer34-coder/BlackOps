@@ -210,12 +210,21 @@ export const charLib = new CharacterLibrary();
 // ---------------------------------------------------------------- third person
 /**
  * Layered third-person character (CS-style):
- *  - lower body: phase-locked locomotion blend (idle / walk / run / crouch-walk) with stride matching, hips turned
- *    toward the movement direction (strafe), backpedal by reversed phase, jump on top;
+ *  - lower body: procedural, foot-planted gait for any direction (feet stay locked on the ground during stance,
+ *    swing on arcs with toe-off / heel-strike, two-bone leg IK, knees forward), pelvis bob / sway / twist, lean into
+ *    acceleration, turn-in-place steps, landing dip; idle / crouch-idle / jump clips as the base pose;
  *  - upper body: rifle stance, reload (timed to the weapon), planting;
  *  - aim solver: the spine is rotated until the weapon's barrel points exactly along the agent's view (yaw+pitch);
  *  - full-body death.
  */
+/** One leg of the procedural gait: bones, lengths and rest measurements (root frame of the idle pose). */
+interface LegRig { up: THREE.Bone; knee: THREE.Bone; foot: THREE.Bone; toe?: THREE.Bone; l1: number; l2: number; side: number; idle: THREE.Vector3; ankleH: number; toeLen: number; idleYaw: number }
+/** Foot state: planted contact point (world) or a swing from → target. */
+interface FootSt { pos: THREE.Vector3; yaw: number; planted: boolean; from: THREE.Vector3; fromYaw: number; t: number; dur: number; lift: number; pitch: number; u0: number }
+const smoother = (u: number) => u * u * u * (u * (u * 6 - 15) + 10);
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const wrapPi = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+
 export class SkinnedCharacter implements CharModelLike {
   static dbg = { noAim: false };
   root = new THREE.Group(); body: THREE.Object3D; mixer: THREE.AnimationMixer;
@@ -225,6 +234,9 @@ export class SkinnedCharacter implements CharModelLike {
   private phase = 0; private legYaw = 0; private back = 0; private moveW = 0; private runW = 0; private crouchW = 0; private airW = 0;
   private reloadW = 0; private plantW = 0; private deathW = 0; private kick = 0; private wasAir = false; private deathKey: ClipKey = 'death';
   private aimPitch = 0;
+  private legs: LegRig[] = []; private feet: FootSt[] = []; private gaitInit = false; private hipsRestY = 0;
+  private prevVel = new THREE.Vector3(); private acc = new THREE.Vector3(); private lean = new THREE.Vector2(); private landDip = 0; private idleT = 0;
+  private bodyYaw = 0; private moving = false; private gaitInfo = { ph0: 0 };
 
   constructor(id: string) {
     const t = charLib.templates[id]; this.tmpl = t;
@@ -239,6 +251,22 @@ export class SkinnedCharacter implements CharModelLike {
     for (const k of ['aim', 'cidle', 'reload'] as ClipKey[]) this.up[k] = mk(t.upper[k]);
     if (this.up.reload) this.up.reload.timeScale = 0;
     for (const k of ['death', 'cdeath'] as ClipKey[]) { this.full[k] = mk(t.clips[k], false); if (this.full[k]) this.full[k]!.paused = true; }
+    this.measureLegs();
+  }
+  /** Leg lengths and the idle stance, measured once in the idle pose (root at the origin, facing -Z). */
+  private measureLegs() {
+    const lo = this.lo.idle, up = this.up.aim; if (!lo) return;
+    lo.setEffectiveWeight(1); up?.setEffectiveWeight(1); this.mixer.update(0); this.root.updateMatrixWorld(true);
+    const P = (b: THREE.Object3D) => b.getWorldPosition(new THREE.Vector3());
+    for (const [side, n] of [[-1, 'Left'], [1, 'Right']] as [number, string][]) {
+      const up = this.bones.get(n + 'UpLeg'), knee = this.bones.get(n + 'Leg'), foot = this.bones.get(n + 'Foot'), toe = this.bones.get(n + 'ToeBase');
+      if (!up || !knee || !foot) { this.legs = []; break; }
+      const f = P(foot), tp = toe ? P(toe) : f.clone().add(new THREE.Vector3(0, -f.y * 0.6, -0.12));
+      const dir = tp.clone().sub(f).setY(0);
+      this.legs.push({ up, knee, foot, toe, l1: P(up).distanceTo(P(knee)), l2: P(knee).distanceTo(f), side, idle: new THREE.Vector3(f.x, 0, f.z), ankleH: f.y, toeLen: tp.distanceTo(f), idleYaw: Math.atan2(-dir.x, -dir.z) });
+    }
+    const h = this.bones.get('Hips'); if (h) this.hipsRestY = P(h).y;
+    lo.setEffectiveWeight(0); up?.setEffectiveWeight(0); this.mixer.update(0);
   }
   private anchors: HandAnchors | null = null; private leftW = 0;
   setWeapon(obj: THREE.Object3D | null, _len?: number, _grip?: number, _left?: number, defId?: string) {
@@ -259,35 +287,28 @@ export class SkinnedCharacter implements CharModelLike {
     void fromRight;
   }
   revive() {
-    this.dead = false; this.deathW = 0;
+    this.dead = false; this.deathW = 0; this.gaitInit = false;
     for (const k of ['death', 'cdeath'] as ClipKey[]) { const a = this.full[k]; if (a) { a.setEffectiveWeight(0); a.paused = true; } }
     if (this.weapon) this.weapon.visible = true;
   }
   fire() { this.kick = 1; }
 
   update(s: CharState & { reloadP?: number }) {
-    const dt = s.dt, k = (rate: number) => 1 - Math.exp(-dt * rate);
-    const T = this.tmpl;
-    // ---------------- locomotion state
-    const sp = s.onGround ? s.speed : this.moveW * s.speed;
+    const dt = Math.min(0.05, s.dt), k = (rate: number) => 1 - Math.exp(-dt * rate);
+    // ---------------- locomotion state (local velocity: x right, -z forward)
     const ang = Math.atan2(s.moveX, -s.moveZ);                        // 0 = forward, +π/2 = right
-    const moving = s.speed > 0.25 && s.onGround;
-    const backward = Math.abs(ang) > 1.92;
-    this.back += ((moving && backward ? 1 : 0) - this.back) * k(10);
+    const moving = s.speed > 0.35 && s.onGround;
+    this.moveW += ((moving ? clamp01(s.speed / 1.2) : 0) - this.moveW) * k(10);
+    this.crouchW += (clamp01(Math.max(s.crouch, s.planting)) - this.crouchW) * k(14);
+    this.runW += (clamp01((s.speed - 2.2) / 2.6) - this.runW) * k(8);
+    // pelvis turns partly toward the movement (strafe / diagonal), never past ±30°; backpedal keeps the hips square
     let yawT = 0;
-    if (moving) { const a = backward ? (ang > 0 ? ang - Math.PI : ang + Math.PI) : ang; yawT = THREE.MathUtils.clamp(a, -1.3, 1.3); }
-    this.legYaw += (yawT - this.legYaw) * k(9);
-    this.moveW += ((moving ? THREE.MathUtils.clamp(s.speed / 0.9, 0, 1) : 0) - this.moveW) * k(12);
-    this.crouchW += (THREE.MathUtils.clamp(Math.max(s.crouch, s.planting), 0, 1) - this.crouchW) * k(14);
-    const runT = THREE.MathUtils.clamp((s.speed - 2.6) / 1.8, 0, 1);       // shift-walk (≈2.8 m/s) → walk, full speed → run
-    this.runW += (runT - this.runW) * k(8);
-    // stride matching: one shared phase, advanced by distance over the blended stride length
-    const cycWalk = T.gait.walk * (T.lower.walk?.duration || 1), cycRun = T.gait.run * (T.lower.run?.duration || 1), cycCrouch = T.gait.cwalk * (T.lower.cwalk?.duration || 1);
-    const cyc = THREE.MathUtils.lerp(THREE.MathUtils.lerp(cycWalk, cycRun, this.runW), cycCrouch, this.crouchW);
-    if (moving) this.phase = (this.phase + (backward ? -1 : 1) * s.speed * dt / Math.max(0.3, cyc) + 1) % 1;
+    if (moving) { const a = Math.abs(ang) <= Math.PI / 2 ? ang : wrapPi(ang - Math.sign(ang) * Math.PI); yawT = THREE.MathUtils.clamp(a * 0.42, -0.52, 0.52) * clamp01(s.speed / 1.5); }
+    this.legYaw += (yawT - this.legYaw) * k(7);
     // ---------------- air
     const inAir = !s.onGround;
     if (inAir && !this.wasAir && this.lo.jump) { this.lo.jump.reset(); this.lo.jump.play(); this.lo.jump.time = Math.min(0.25, this.lo.jump.getClip().duration * 0.2); }
+    if (!inAir && this.wasAir) this.landDip = Math.min(1, 0.35 + this.prevVel.length() * 0.02);
     this.wasAir = inAir;
     this.airW += ((inAir ? 1 : 0) - this.airW) * k(inAir ? 14 : 9);
     // ---------------- upper
@@ -296,13 +317,19 @@ export class SkinnedCharacter implements CharModelLike {
     this.plantW += ((s.planting > 0 ? 1 : 0) - this.plantW) * k(8);
     this.deathW = this.dead ? Math.min(1, this.deathW + dt / 0.12) : 0;
     const live = 1 - this.deathW;
-    // ---------------- weights (each layer sums to 1)
-    const ground = 1 - this.airW, mv = this.moveW, cr = this.crouchW;
+    // ---------------- clip weights: the lower body only provides the standing / crouching base pose and the jump
+    const ground = 1 - this.airW, cr = this.crouchW;
     const W = (a: THREE.AnimationAction | undefined, w: number) => { if (a) a.setEffectiveWeight(Math.max(0, w) * live); };
-    W(this.lo.idle, ground * (1 - mv) * (1 - cr)); W(this.lo.cidle, ground * (1 - mv) * cr);
-    W(this.lo.walk, ground * mv * (1 - cr) * (1 - this.runW)); W(this.lo.run, ground * mv * (1 - cr) * this.runW);
-    W(this.lo.cwalk, ground * mv * cr); W(this.lo.jump, this.airW);
-    for (const kk of ['walk', 'run', 'cwalk'] as ClipKey[]) { const a = this.lo[kk]; if (a) a.time = this.phase * a.getClip().duration; }
+    const procedural = this.legs.length === 2;
+    if (procedural) {
+      W(this.lo.idle, ground * (1 - cr)); W(this.lo.cidle, ground * cr); W(this.lo.walk, 0); W(this.lo.run, 0); W(this.lo.cwalk, 0);
+    } else {
+      const mv = this.moveW;
+      W(this.lo.idle, ground * (1 - mv) * (1 - cr)); W(this.lo.cidle, ground * (1 - mv) * cr);
+      W(this.lo.walk, ground * mv * (1 - cr) * (1 - this.runW)); W(this.lo.run, ground * mv * (1 - cr) * this.runW); W(this.lo.cwalk, ground * mv * cr);
+      this.phase = (this.phase + dt * s.speed / 1.6) % 1; for (const kk of ['walk', 'run', 'cwalk'] as ClipKey[]) { const a = this.lo[kk]; if (a) a.time = this.phase * a.getClip().duration; }
+    }
+    W(this.lo.jump, this.airW);
     const rl = this.reloadW * (1 - this.plantW), pl = this.plantW;
     W(this.up.reload, rl); W(this.up.cidle, pl); W(this.up.aim, 1 - rl - pl);
     if (this.up.reload && reloading) this.up.reload.time = THREE.MathUtils.clamp(s.reloadP!, 0, 0.999) * this.up.reload.getClip().duration;
@@ -310,17 +337,159 @@ export class SkinnedCharacter implements CharModelLike {
     this.mixer.update(dt);
     this.body.updateMatrixWorld(true);
     if (this.weapon) this.weapon.visible = !this.dead && !(s.planting > 0);
-    if (this.dead) return;
+    if (this.dead) { this.gaitInit = false; return; }
     // ---------------- procedural layer
     const hips = this.bones.get('Hips');
-    // legs toward the movement direction (the aim solver turns the torso back)
-    if (hips && Math.abs(this.legYaw) > 1e-3) rotateWorld(hips, _q.setFromAxisAngle(_v.set(0, 1, 0), -this.legYaw * (1 - this.airW * 0.5)));
+    // velocity / acceleration in world space (lean into speed changes)
+    const rq = this.root.getWorldQuaternion(_q2);
+    const vel = _w.set(s.moveX, 0, s.moveZ); { const l = vel.length(); vel.multiplyScalar(l > 1e-4 ? s.speed / l : 0).applyQuaternion(rq); }
+    if (s.onGround) { this.acc.lerp(_v.copy(vel).sub(this.prevVel).divideScalar(Math.max(dt, 1e-3)), k(6)); }
+    this.prevVel.copy(vel);
+    if (hips && Math.abs(this.legYaw) > 1e-3) rotateWorld(hips, _q.setFromAxisAngle(UP, -this.legYaw * (1 - this.airW * 0.5)));
+    if (procedural && hips) this.gait(s, hips, vel, rq, dt, ground * live);
     this.aimPitch += (s.pitch - this.aimPitch) * k(18);
     if (s.firing > 0.8) this.kick = 1; else this.kick = Math.max(0, this.kick - dt * 9);
     if (!SkinnedCharacter.dbg.noAim) this.solveAim(Math.max(rl, pl));
+    // chest rolls a little with each step (the aim solver keeps the barrel on target, the shoulders still move)
+    const chest = this.bones.get('Spine2');
+    if (procedural && chest && this.moving) {
+      const g = this.gaitInfo; const roll = (0.035 * this.runW + 0.015) * (1 - this.crouchW * 0.6) * Math.sin(2 * Math.PI * g.ph0) * this.moveW;
+      rotateWorld(chest, _q.setFromAxisAngle(_v.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(_q2)), roll));
+    }
     // support hand on the weapon (handguard / fore-grip / cupping the pistol hand)
     this.leftW += ((this.anchors?.L && this.weapon && !reloading && !(s.planting > 0) ? 1 : 0) - this.leftW) * k(10);
     if (this.leftW > 0.02) this.solveLeftHand(this.leftW);
+  }
+
+  /**
+   * Procedural gait. A shared phase drives both feet half a cycle apart: during stance a foot stays locked to its
+   * ground contact, during swing it travels on an arc to where it must land so that it is centred under the hip
+   * half-way through the next stance (so nothing slides at any speed or direction). Standing still, feet only step
+   * when the body has turned or drifted too far from them. Cadence, stride, duty factor, lift, pelvis bob and lean all
+   * follow the speed (walk → run) and crouch.
+   */
+  private gait(s: CharState, hips: THREE.Bone, vel: THREE.Vector3, rq: THREE.Quaternion, dt: number, w: number) {
+    const root = this.root, ground = root.position.y; const sp = vel.length();
+    const rootYaw = new THREE.Euler().setFromQuaternion(rq, 'YXZ').y;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rq), right = new THREE.Vector3(1, 0, 0).applyQuaternion(rq);
+    const cr = this.crouchW, run = this.runW * (1 - cr);
+    const moving = sp > 0.35 && s.onGround;
+    // stride and cadence
+    const stepLen = THREE.MathUtils.lerp(THREE.MathUtils.clamp(0.25 + 0.155 * sp, 0.35, 1.2), THREE.MathUtils.clamp(0.25 + 0.12 * sp, 0.28, 0.5), cr);
+    const fc = moving ? sp / (2 * stepLen) : 0;                       // full cycles per second
+    const duty = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.52, 0.3, run), 0.6, cr);
+    const lift = THREE.MathUtils.lerp(0.075, 0.3, run) * (1 - 0.35 * cr);
+    const T = fc > 0 ? 1 / fc : 1, Tsw = (1 - duty) * T, Tst = duty * T;
+    const hipYaw = rootYaw + this.legYaw;
+    const neutral = (L: LegRig, out: THREE.Vector3) => {
+      // walking/running: feet under the hips, a little apart; standing: the idle stance (rotated with the body)
+      const m = this.moving ? 1 : 0;
+      const lx = THREE.MathUtils.lerp(L.idle.x, L.side * 0.1, m), lz = THREE.MathUtils.lerp(L.idle.z, 0, m);
+      const c = Math.cos(hipYaw), si = Math.sin(hipYaw);
+      return out.set(root.position.x + lx * c + lz * si, ground, root.position.z - lx * si + lz * c);
+    };
+    const footYawTarget = (L: LegRig) => hipYaw * 0.65 + rootYaw * 0.35 + (this.moving ? -L.side * 0.12 : L.idleYaw);
+    // ---------------- init / teleport
+    const tooFar = this.feet.length === 2 && this.feet.some(f => Math.hypot(f.pos.x - root.position.x, f.pos.z - root.position.z) > 1.6);
+    if (!this.gaitInit || tooFar) {
+      this.feet = this.legs.map(L => { const p = neutral(L, new THREE.Vector3()); const y = footYawTarget(L); return { pos: p, yaw: y, planted: true, from: p.clone(), fromYaw: y, t: 1, dur: 0.3, lift: 0.06, pitch: 0, u0: -1 }; });
+      this.gaitInit = true; this.phase = 0;
+    }
+    // ---------------- phase & triggers
+    const wasMoving = this.moving; this.moving = moving;
+    if (moving && !wasMoving) {
+      // start with the foot that is further behind relative to the motion, so the first step goes forward
+      const back = this.feet.map(f => _v.copy(f.pos).sub(root.position).dot(vel));
+      const first = back[0] < back[1] ? 0 : 1; this.phase = (duty + 1 - first * 0.5 - 0.02) % 1;
+    }
+    if (moving) this.phase = (this.phase + fc * dt) % 1;
+    for (let i = 0; i < 2; i++) {
+      const F = this.feet[i], L = this.legs[i];
+      let remain = 0;                                               // seconds until this foot lands
+      if (moving) {
+        // the phase owns the feet: swing window ψ ∈ [duty, 1), stance window ψ ∈ [0, duty)
+        const psi = (this.phase + i * 0.5) % 1;
+        if (psi >= duty) {
+          const u = (psi - duty) / (1 - duty);
+          if (F.planted && u < 0.85) { F.planted = false; F.from.copy(F.pos); F.fromYaw = F.yaw; F.lift = lift; F.u0 = u; }
+          if (!F.planted) { F.t = clamp01((u - F.u0) / Math.max(0.05, 1 - F.u0)); remain = (1 - u) * Tsw; }
+        } else if (!F.planted) { F.t = 1; }                        // stance has begun: land now
+      } else if (F.planted) {
+        // standing: step when the body turned or drifted away from this foot (one foot at a time)
+        const other = this.feet[1 - i]; const tgt = neutral(L, _v);
+        const drift = Math.hypot(F.pos.x - tgt.x, F.pos.z - tgt.z), turn = Math.abs(wrapPi(F.yaw - footYawTarget(L)));
+        if (other.planted && (drift > 0.17 || turn > 0.62) && s.onGround) { F.planted = false; F.from.copy(F.pos); F.fromYaw = F.yaw; F.t = 0; F.dur = 0.26; F.lift = 0.05; F.u0 = -1; }
+      } else {
+        if (F.u0 >= 0) { F.u0 = -1; F.from.copy(F.pos); F.fromYaw = F.yaw; F.t = 0; F.dur = 0.22; F.lift = Math.min(F.lift, 0.06); }   // stopped mid-stride: finish the step
+        F.t = Math.min(1, F.t + dt / Math.max(0.08, F.dur)); remain = (1 - F.t) * F.dur;
+      }
+      // swing
+      if (!F.planted) {
+        const tgt = neutral(L, new THREE.Vector3());
+        if (moving) tgt.addScaledVector(vel, remain + Tst * 0.5);
+        const kick = moving ? run : 0;                               // running: heel kicks up behind, then the knee drives forward
+        const u = smoother(Math.pow(F.t, 1 - 0.3 * kick));             // running: the foot comes forward under the hips early…
+        F.pos.lerpVectors(F.from, tgt, u); F.pos.y = ground + F.lift * Math.pow(Math.sin(Math.PI * Math.pow(F.t, 0.8 - 0.1 * kick)), 0.85);   // …folded high (heel to the seat)
+        F.yaw = F.fromYaw + wrapPi(footYawTarget(L) - F.fromYaw) * u;
+        // toe-off (heel up) early in the swing, toes up for the heel strike at the end (runners land flatter)
+        F.pitch = F.t < 0.35 ? -0.55 * (1 - F.t / 0.35) : 0.28 * (1 - run * 0.6) * smoother(clamp01((F.t - 0.35) / 0.5));
+        if (F.t >= 1) { F.planted = true; F.pos.copy(tgt).setY(ground); }
+      } else {
+        // stance: heel peels off just before the toe-off
+        const ph = moving ? (this.phase + i * 0.5) % 1 : 0;
+        const pre = moving ? clamp01((ph - (duty - 0.16)) / 0.16) * (ph < duty ? 1 : 0) : 0;
+        F.pitch += ((pre > 0 ? -0.55 * pre : 0) - F.pitch) * Math.min(1, dt * 18);
+        F.pos.y += (ground - F.pos.y) * Math.min(1, dt * 20);   // stairs / slopes: settle onto the current floor
+      }
+    }
+    // ---------------- pelvis: lower with speed, bob twice per cycle, sway over the stance foot, twist, lean
+    const ph0 = this.phase - duty * 0.5; this.gaitInfo.ph0 = ph0;
+    const bobAmp = this.moving ? THREE.MathUtils.lerp(0.018, 0.045, run) * (1 - 0.5 * cr) : 0;
+    const down = this.moveW * THREE.MathUtils.lerp(0.045, 0.075, run) * (1 - cr) + bobAmp * (1 + Math.cos(4 * Math.PI * ph0)) * 0.5;
+    this.landDip = Math.max(0, this.landDip - dt * 3.2);
+    const dip = Math.sin(Math.min(1, this.landDip) * Math.PI) * 0.09;
+    const sway = this.moving ? -0.022 * (1 - run) * (1 - cr * 0.5) * Math.cos(2 * Math.PI * ph0) : 0;
+    const hp = hips.getWorldPosition(new THREE.Vector3());
+    hp.y -= (down + dip) * w; hp.addScaledVector(right, sway * w);
+    // keep the hips within reach of both planted feet (crouch / stairs)
+    for (let i = 0; i < 2; i++) {
+      const L = this.legs[i], F = this.feet[i]; if (!F.planted) continue;
+      const reach = (L.l1 + L.l2) * 0.995; const hipJ = L.up.getWorldPosition(new THREE.Vector3()); hipJ.y -= (down + dip) * w;
+      const dy = hipJ.y - (F.pos.y + L.ankleH); const maxH = Math.sqrt(Math.max(0.01, reach * reach - dy * dy));
+      const hx = F.pos.x - hipJ.x, hz = F.pos.z - hipJ.z, hd = Math.hypot(hx, hz);
+      if (hd > maxH) { const k2 = maxH / hd; F.pos.x = hipJ.x + hx * k2; F.pos.z = hipJ.z + hz * k2; }   // stretched past reach: the planted foot drags
+    }
+    hips.parent!.worldToLocal(hp); hips.position.copy(hp);
+    hips.updateMatrixWorld(true);
+    const twist = this.moving ? 0.1 * (1 - cr) * Math.sin(2 * Math.PI * ph0) : 0;
+    const accF = this.acc.dot(fwd), accR = this.acc.dot(right), vF = vel.dot(fwd), vR = vel.dot(right);
+    const leanF = THREE.MathUtils.clamp(accF * 0.018 + vF * 0.022, -0.12, 0.2), leanR = THREE.MathUtils.clamp(accR * 0.012 + vR * 0.012, -0.12, 0.12);
+    this.lean.x += (leanF - this.lean.x) * Math.min(1, dt * 6); this.lean.y += (leanR - this.lean.y) * Math.min(1, dt * 6);
+    rotateWorld(hips, _q.setFromAxisAngle(UP, twist * w));
+    rotateWorld(hips, _q.setFromAxisAngle(right, -this.lean.x * w));
+    rotateWorld(hips, _q.setFromAxisAngle(fwd, -this.lean.y * w));
+    // ---------------- legs: two-bone IK onto the feet, knees forward (slightly out), foot pitch / yaw
+    for (let i = 0; i < 2; i++) {
+      const L = this.legs[i], F = this.feet[i];
+      const q0 = [L.up.quaternion.clone(), L.knee.quaternion.clone(), L.foot.quaternion.clone()];
+      const hipJ = L.up.getWorldPosition(new THREE.Vector3());
+      const fy = F.yaw; const dir = new THREE.Vector3(-Math.sin(fy), 0, -Math.cos(fy));
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);                 // dir × up
+      const A0 = F.pos.clone().setY(F.pos.y + L.ankleH);
+      let ankle: THREE.Vector3;
+      if (F.pitch < 0) { const T = F.pos.clone().addScaledVector(dir, L.toeLen * 0.8); ankle = T.clone().add(A0.clone().sub(T).applyAxisAngle(side, F.pitch)); }
+      else { const H = F.pos.clone().addScaledVector(dir, -0.04); ankle = H.clone().add(A0.clone().sub(H).applyAxisAngle(side, F.pitch)); }
+      const kneeDir = dir.clone().addScaledVector(side, L.side * -0.18).normalize();
+      const knee = solveIK(hipJ, ankle, L.l1, L.l2, kneeDir, new THREE.Vector3());
+      aimBone(L.up, L.knee.getWorldPosition(new THREE.Vector3()), knee);
+      aimBone(L.knee, L.foot.getWorldPosition(new THREE.Vector3()), ankle);
+      if (L.toe) {
+        const drop = Math.min(L.ankleH - 0.02, L.toeLen * 0.9);
+        const toeVec = dir.clone().multiplyScalar(Math.sqrt(Math.max(1e-4, L.toeLen * L.toeLen - drop * drop))).addScaledVector(UP, -drop).applyAxisAngle(side, F.pitch);
+        aimBone(L.foot, L.toe.getWorldPosition(new THREE.Vector3()), L.foot.getWorldPosition(new THREE.Vector3()).add(toeVec));
+      }
+      if (w < 0.999) { L.up.quaternion.slerpQuaternions(q0[0], L.up.quaternion.clone(), w); L.knee.quaternion.slerpQuaternions(q0[1], L.knee.quaternion.clone(), w); L.foot.quaternion.slerpQuaternions(q0[2], L.foot.quaternion.clone(), w); L.up.updateMatrixWorld(true); }
+    }
   }
 
   private solveLeftHand(w: number) {

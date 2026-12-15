@@ -76,7 +76,7 @@ export const RULES: Record<ModeId, MatchRules> = {
   },
 };
 
-export const ARMS_RACE = ['awp', 'ak47', 'm4a4', 'mp9', 'ssg08', 'usps', 'glock', 'knife'];
+export const ARMS_RACE = ['m4a1s', 'ak47', 'aug', 'famas', 'galil', 'p90', 'ump45', 'mp7', 'mac10', 'xm1014', 'nova', 'awp', 'ssg08', 'deagle', 'fiveseven', 'tec9', 'p250', 'glock', 'knife'];
 
 export type Difficulty = 0 | 1 | 2 | 3;
 export const DIFFICULTY = [

@@ -43,7 +43,14 @@ Oyun, *Asker doku kalitesi* ayarına göre `tex/<seviye>/` klasörünü seçer. 
 
 ## Silahlar — `public/assets/models/`
 
-`vm_<id>.json` ve `vm_<id>_<n>.webp` dosyaları: ak47, m4a4, awp, ssg08, mp9, usps, karambit, c4. Blender rigleri şu parçaları içerir: `W` kök, `BODY`, `MAG`, `MUZZLE`, `IK_L`, `IK_R`. NLA klipleri: draw, reload, fire, inspect, plant. Glock, HE, flaş ve sis bombası kod içinde üretilen yer tutuculardır.
+`vm_<id>.json` ve `vm_<id>_<n>.webp` dosyaları: ak47, m4a4, awp, ssg08, mp9, usps, karambit, c4. Blender rigleri şu parçaları içerir: `W` kök, `BODY`, `MAG`, `MUZZLE`, `IK_L`, `IK_R`. NLA klipleri: draw, reload, fire, inspect, plant.
+
+Sketchfab silah paketi (19 model): glock, p250, fiveseven, tec9, deagle, mac10, mp7, ump45, p90, galil, famas, m4a1s, aug, nova, xm1014, m249, he, flash, smoke.
+
+- Dosya düzeni: `4k/vm_<id>.json`, `2k/vm_<id>.json`, `1k/vm_<id>.json`. Her dosya tek başına yeterlidir: rig, nicemlenmiş geometri ve WebP dokular içine gömülüdür. Oyun, *doku kalitesi* ayarına göre klasörü seçer.
+- Seviyeler: `4k` en fazla 2048 px (silah başına en fazla 25 Mpx), `2k` en fazla 1024 px (6,3 Mpx), `1k` en fazla 512 px (1,3 Mpx). Bütçe aşılırsa önce metal/pürüz, sonra normal haritaları küçültülür (en az 256 px).
+- Toplam boyut: 4k 58 MB, 2k 23 MB, 1k 15 MB. Oyuncu yalnız seçtiği seviyeyi indirir.
+- Rig: `W` kök (avuç noktası), `BODY`, `MAG`, `MUZZLE`, `IK_L`, `IK_R`; Nova'da `PUMP`, pompalılarda `SHELL`. El noktaları `src/data/weapons.ts` içindeki `HAND_ANCHORS` tablosundadır.
 
 ## Prosedürel varlıklar
 

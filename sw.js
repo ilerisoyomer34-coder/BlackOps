@@ -2,7 +2,7 @@
 //  - app shell (page, game code, manifest, icons): network first, cache fallback → updates arrive at once
 //  - assets (models, textures): cache first → loaded once, then from the phone's storage
 //  - fonts: stale-while-revalidate
-const VERSION = '9e0f223b1c';
+const VERSION = '0d5950515f';
 const SHELL = `ts-shell-${VERSION}`, ASSETS = 'ts-assets-v1', FONTS = 'ts-fonts-v1';
 const CORE = ['./', 'index.html', 'game.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 

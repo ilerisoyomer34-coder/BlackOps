@@ -74,6 +74,17 @@
 | İkinci açılıştan sonra internetsiz açılış | başarılı (69 varlık önbellekte) |
 | Masaüstü | dokunmatik katman yok, bot simülasyonu hatasız |
 
+## Silah paketi ve animasyon testi
+
+| Kontrol | Sonuç |
+| --- | --- |
+| 19 yeni modelin yüklenmesi (2K ve 1K seviyeleri) | hatasız |
+| Birinci şahıs: 19 silahın duruşu, şarjör değiştirme ara kareleri (Glock, M4A1-S, P90, Nova, UMP-45, Deagle) | ekran görüntüleriyle kontrol edildi |
+| Satın alma menüsü | 6 sütun, 25 eşya, küçük resimler tamam |
+| Bot maçları (M02, M05, M08 rekabetçi 6 raunt; M03 ölüm maçı) | hatasız; ölüm maçında 108 leş |
+| Yere basan ayak bileğinin hareketi (yeni yürüyüş; topuk kalkarken bileğin doğal ilerlemesi dahil) | koşu 0,36 m/sn, yürüyüş 0,30, çömelme 0,20 |
+| Animasyon işlemci maliyeti (10 asker) | kare başına 0,65 ms |
+
 ## Bilinen sınırlar
 
 - Uygulama kurma ve çevrimdışı oynama için oyunun kendi https sitesinden açılması gerekir. Claude önizlemesi gibi gömülü sayfalarda service worker çalışmayabilir; oyunun kendisi normal çalışır.
