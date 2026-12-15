@@ -49,6 +49,16 @@
 - Üçüncü şahıs pozları kontrol edildi: bekleme, yürüme, koşma, yan adım, geri gitme, çömelme, çömelerek yürüme, zıplama, şarjör değiştirme, yukarı ve aşağı nişan. Şarjör dışındaki her pozda namlu yönü ile bakış yönü arasındaki fark 0°.
 - Birinci şahısta 8 silahın tutuşu iki takımda da görüntülendi. M4 ve USP-S şarjör değiştirmede sol el şarjörü kavrıyor ve kol ekranı kapatmıyor.
 
+## Tutuş kontrolü
+
+- Her silah (AK-47, M4A4, AWP, SSG 08, MP9, USP-S, Glock, karambit) yandan ortografik olarak 1 cm ızgarayla görüntülendi. Kabza, tetik ve el kundağı noktaları ölçüldü. Eski rig hedefleri kabzanın 3–7 cm önünde ve el kundağının yaklaşık 9 cm altındaydı.
+- Birinci şahıs görüntüleri göz, sol, sağ ve alt açılardan iki takımla kontrol edildi:
+  - sağ el kabzayı sarıyor,
+  - sol el el kundağında, MP9'da ön tutamakta, tabancalarda destekte,
+  - şarjör değiştirirken sol el şarjöre geçiyor.
+- Üçüncü şahısta botlar tüfeği iki elle tutuyor.
+- 10 karakterin animasyon ve IK maliyeti kare başına 0,47 ms (CPU).
+
 ## Bilinen sınırlar
 
 - Animasyon kaynağında yan adım ve geri yürüme klibi yok. Bu hareketler ileri yürüyüş klibinin kalçası döndürülerek ve adım tersine oynatılarak üretiliyor.

@@ -321,7 +321,7 @@ export class Game {
     if (!w || w.def.id === a.lastWeaponId && a.model.weapon) return;
     a.lastWeaponId = w.def.id;
     const obj = this.assets.instance(w.def); const info = this.assets.modelFor(w.def);
-    a.model.setWeapon(obj, info?.length || w.def.length, w.def.grip[0], w.def.view.leftHand);
+    a.model.setWeapon(obj, info?.length || w.def.length, w.def.grip[0], w.def.view.leftHand, w.def.id);
     a.model.muzzleLocal.copy(info?.muzzle || new THREE.Vector3(0, 0, -w.def.length));
   }
 

@@ -64,7 +64,7 @@ export interface CharState { speed: number; moveX: number; moveZ: number; crouch
 /** Common surface of the procedural and the skinned (Sketchfab) characters. */
 export interface CharModelLike {
   root: THREE.Group; weapon: THREE.Object3D | null; dead: boolean; muzzleLocal: THREE.Vector3;
-  setWeapon(obj: THREE.Object3D | null, len: number, gripFrac: number, leftFrac: number): void;
+  setWeapon(obj: THREE.Object3D | null, len: number, gripFrac: number, leftFrac: number, defId?: string): void;
   die(fromRight: boolean): void; revive(): void; update(s: CharState): void; muzzleWorld(out: THREE.Vector3, muzzle: THREE.Vector3): THREE.Vector3;
 }
 

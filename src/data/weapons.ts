@@ -9,7 +9,29 @@ export interface ViewPose {
   pos: [number, number, number];   // weapon root offset in camera space
   rot?: [number, number, number];  // extra euler (rad)
   leftHand: number;                // 0..1 along length from muzzle where left hand grabs (-1 = one-handed)
+  hands?: HandAnchors;
 }
+/**
+ * Hand anchors measured on each model, in the weapon rig's root frame (metres; -Z = muzzle, +Y = up).
+ *  R.p  centre of the pistol grip / handle on its axis; R.g grip axis from the index finger to the little finger.
+ *  L    support hand: 'under' = palm under the handguard (p = middle of the handguard's lower face),
+ *       'vgrip' = wraps a vertical fore-grip like a pistol grip, 'cup' = cups the shooting hand (pistols).
+ */
+export interface HandAnchors {
+  R: { p: [number, number, number]; g: [number, number, number]; palm?: [number, number, number] };
+  L?: { type: 'under' | 'vgrip' | 'cup'; p?: [number, number, number]; g?: [number, number, number] };
+}
+export const HAND_ANCHORS: Record<string, HandAnchors> = {
+  ak47:  { R: { p: [0, 0.019, 0.078], g: [0, -0.93, 0.36] }, L: { type: 'under', p: [0, 0.083, -0.225] } },
+  m4a4:  { R: { p: [0, -0.040, 0.080], g: [0, -0.91, 0.41] }, L: { type: 'under', p: [0, 0.066, -0.215] } },
+  awp:   { R: { p: [0, -0.041, 0.075], g: [0, -0.93, 0.36] }, L: { type: 'under', p: [0, -0.030, -0.27] } },
+  ssg08: { R: { p: [0, -0.049, 0.072], g: [0, -0.84, 0.54] }, L: { type: 'under', p: [0, 0.024, -0.30] } },
+  mp9:   { R: { p: [0, 0.049, -0.020], g: [0, -0.997, 0.08] }, L: { type: 'vgrip', p: [0, 0.044, -0.151], g: [0, -0.98, -0.18] } },
+  usps:  { R: { p: [0, -0.003, 0.033], g: [0, -0.98, 0.18] }, L: { type: 'cup' } },
+  glock: { R: { p: [0, -0.040, 0.012], g: [0, -0.96, 0.28] }, L: { type: 'cup' } },
+  // karambit: index finger through the ring (+Z end), blade leaves the fist under the little finger
+  knife: { R: { p: [0, 0.006, -0.02], g: [0, 0, -1], palm: [1, 0, 0] } },
+};
 
 export interface WeaponDef {
   id: string;
@@ -81,7 +103,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     model: 'karambit', killReward: 1500, damage: 40, armorPen: 0.85, rangeMod: 1, range: 1.9, cycle: 0.5,
     auto: true, mag: -1, reserve: -1, reload: 0, deploy: 0.6, speed: 250,
     inacc: { stand: 0, crouch: 0, move: 0, air: 0, fire: 0, recover: 1 },
-    length: 0.20, grip: [0.78, 0.5], view: { pos: [0.13, -0.15, -0.24], leftHand: -1 }, sound: 'knife',
+    length: 0.20, grip: [0.78, 0.5], view: { pos: [0.13, -0.14, -0.26], rot: [0.103, 0.249, 2.816], leftHand: -1 }, sound: 'knife',
   },
   glock: {
     id: 'glock', name: 'Glock-18', short: 'Glock', category: 'pistol', slot: 2, price: 200, team: 'T',
@@ -90,7 +112,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     reload: 2.2, deploy: 0.6, speed: 240,
     inacc: { stand: 6.0, crouch: 4.5, move: 22, air: 160, fire: 36, recover: 0.36 },
     recoil: { pattern: PISTOL_PATTERN, recover: 0.36, view: 0.6 },
-    length: 0.19, grip: [0.72, 0.3], view: { pos: [0.15, -0.16, -0.27], leftHand: -1 }, sound: 'pistol',
+    length: 0.19, grip: [0.72, 0.3], view: { pos: [0.13, -0.13, -0.28], leftHand: -1 }, sound: 'pistol',
   },
   usps: {
     id: 'usps', name: 'USP-S', short: 'USP-S', category: 'pistol', slot: 2, price: 200, team: 'CT',
@@ -98,7 +120,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     auto: false, mag: 12, reserve: 24, reload: 2.2, deploy: 0.6, speed: 240, suppressed: true,
     inacc: { stand: 4.5, crouch: 3.2, move: 20, air: 150, fire: 52, recover: 0.36 },
     recoil: { pattern: PISTOL_PATTERN, recover: 0.38, view: 0.6 },
-    length: 0.31, grip: [0.80, 0.35], view: { pos: [0.15, -0.16, -0.26], leftHand: -1 }, sound: 'usps',
+    length: 0.31, grip: [0.80, 0.35], view: { pos: [0.13, -0.13, -0.27], leftHand: -1 }, sound: 'usps',
   },
   mp9: {
     id: 'mp9', name: 'MP9', short: 'MP9', category: 'smg', slot: 1, price: 1250, team: 'both',

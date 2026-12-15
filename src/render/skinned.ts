@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { solveIK, CharState, CharModelLike, Look } from './characters';
+import { HAND_ANCHORS, HandAnchors } from '../data/weapons';
 
 export const CHAR_FILES: Record<string, string> = {
   swat_ct: 'assets/chars/swat_ct.json', swat_t: 'assets/chars/swat_t.json', donor: 'assets/chars/anims.json',
@@ -239,8 +240,12 @@ export class SkinnedCharacter implements CharModelLike {
     if (this.up.reload) this.up.reload.timeScale = 0;
     for (const k of ['death', 'cdeath'] as ClipKey[]) { this.full[k] = mk(t.clips[k], false); if (this.full[k]) this.full[k]!.paused = true; }
   }
-  setWeapon(obj: THREE.Object3D | null, ..._unused: number[]) {
+  private anchors: HandAnchors | null = null; private leftW = 0;
+  setWeapon(obj: THREE.Object3D | null, _len?: number, _grip?: number, _left?: number, defId?: string) {
     if (this.weapon) this.weapon.removeFromParent(); this.weapon = obj; const rh = this.bones.get('RightHand');
+    this.anchors = (defId && HAND_ANCHORS[defId]) || null;
+    // the hand closes on the real pistol grip of this model, not on the model origin
+    if (obj && this.anchors) obj.position.set(-this.anchors.R.p[0], -this.anchors.R.p[1], -this.anchors.R.p[2]);
     if (obj && rh) {
       // the calibrated offset already cancels the bone's world scale, so the weapon keeps real size
       const holder = new THREE.Group(); holder.matrixAutoUpdate = false; holder.matrix.copy(this.tmpl.weaponOffset);
@@ -313,6 +318,30 @@ export class SkinnedCharacter implements CharModelLike {
     this.aimPitch += (s.pitch - this.aimPitch) * k(18);
     if (s.firing > 0.8) this.kick = 1; else this.kick = Math.max(0, this.kick - dt * 9);
     if (!SkinnedCharacter.dbg.noAim) this.solveAim(Math.max(rl, pl));
+    // support hand on the weapon (handguard / fore-grip / cupping the pistol hand)
+    this.leftW += ((this.anchors?.L && this.weapon && !reloading && !(s.planting > 0) ? 1 : 0) - this.leftW) * k(10);
+    if (this.leftW > 0.02) this.solveLeftHand(this.leftW);
+  }
+
+  private solveLeftHand(w: number) {
+    const A = this.anchors, L = A?.L; const obj = this.weapon?.children[0]; if (!A || !L || !obj) return;
+    const up = this.bones.get('LeftArm'), fore = this.bones.get('LeftForeArm'), hand = this.bones.get('LeftHand'); if (!up || !fore || !hand) return;
+    obj.updateWorldMatrix(true, false); const M = obj.matrixWorld;
+    const P = (v: number[]) => new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(M), D = (v: number[]) => new THREE.Vector3(v[0], v[1], v[2]).transformDirection(M).normalize();
+    const fwd = D([0, 0, -1]), upW = D([0, 1, 0]), right = D([1, 0, 0]);
+    let palm: THREE.Vector3;
+    if (L.type === 'under') palm = P(L.p!).addScaledVector(upW, -0.03);
+    else if (L.type === 'vgrip') palm = P(L.p!).addScaledVector(right, -0.03);
+    else palm = P(A.R.p).addScaledVector(right, -0.04).addScaledVector(upW, -0.01);
+    const wrist = palm.addScaledVector(fwd, -0.05).addScaledVector(right, -0.02);   // hand bone sits behind/outside the palm centre
+    const sh = up.getWorldPosition(new THREE.Vector3()), el0 = fore.getWorldPosition(new THREE.Vector3()), h0 = hand.getWorldPosition(new THREE.Vector3());
+    const l1 = sh.distanceTo(el0), l2 = el0.distanceTo(h0);
+    const target = h0.clone().lerp(wrist, w);
+    const rq = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const pole = new THREE.Vector3(-1, -1.1, 0.25).applyQuaternion(rq).normalize();
+    const elbow = solveIK(sh, target, l1, l2, pole, new THREE.Vector3());
+    aimBone(up, fore.getWorldPosition(new THREE.Vector3()), elbow);
+    aimBone(fore, hand.getWorldPosition(new THREE.Vector3()), target);
   }
 
   /** Rotate the spine chain so the barrel points along the view direction (root yaw + aim pitch). */
@@ -341,6 +370,8 @@ export class SkinnedCharacter implements CharModelLike {
 }
 // ---------------------------------------------------------------- first person arms
 export type GripKind = 'rifle' | 'pistol' | 'knife' | 'c4' | 'nade';
+/** Exact hand placement (world space): palm centre, knuckle direction, palm normal, finger curl, index on the trigger. */
+export interface HandSpec { palm: THREE.Vector3; finger: THREE.Vector3; normal: THREE.Vector3; curl: number; trigger?: boolean }
 export interface ArmCfg { L: string[]; R: string[]; fingersL: string[][]; fingersR: string[][]; thumbL: string[]; thumbR: string[]; mixamo: boolean; curl: number }
 const fingerSet = (side: 'Left' | 'Right') => ['Index', 'Middle', 'Ring', 'Pinky'].map(f => [1, 2, 3].map(i => `${side}Hand${f}${i}`));
 export const MIXAMO_ARMS: ArmCfg = {
@@ -421,7 +452,7 @@ export class FPArms {
    * Targets (palm centres) and the weapon orientation are in the arms group's parent space (the view-model sway group).
    * grip: how the hands hold the item — rifle/pistol (right on the grip, left under the handguard), knife, c4, nade.
    */
-  solve(handR: THREE.Vector3, handL: THREE.Vector3, leftVisible: boolean, weaponQuat: THREE.Quaternion, grip: GripKind = 'rifle', press = 0, magGrip = 0) {
+  solve(handR: THREE.Vector3, handL: THREE.Vector3, leftVisible: boolean, weaponQuat: THREE.Quaternion, grip: GripKind = 'rifle', press = 0, magGrip = 0, spec?: { R?: HandSpec; L?: HandSpec }) {
     if (!this.ok) return;
     for (const [b, q] of this.bind) { b.quaternion.copy(q); b.position.copy(this.bindPos.get(b)!); }
     this.group.updateMatrixWorld(true);
@@ -441,14 +472,17 @@ export class FPArms {
       else if (s === 'R') { fingerDir = V(0.9, -0.3, -0.12); palmDir = V(0, -0.15, -1); }
       else if (grip === 'pistol') { fingerDir = V(0.55, 0.15, 0.8); palmDir = V(0.15, 0.6, -0.8); curl = 0.85; }
       else { fingerDir = V(0.25, 0.05, 0.97); palmDir = V(0, 1, -0.05); curl = 0.9; }   // CS grip: palm under the handguard, fingers across and up its right side, thumb forward along the left
+      const sp = spec?.[s];
+      if (sp) { fingerDir = sp.finger.clone(); palmDir = sp.normal.clone(); curl = sp.curl; }
       const ov = (FPArms as any).dbgOverride?.[s]; if (ov) { fingerDir = V(...(ov.f as [number, number, number])); palmDir = V(...(ov.p as [number, number, number])); curl = ov.curl; }
       // reload: the support hand wraps the magazine from its left side (palm toward the mag, knuckles forward-up)
       if (s === 'L' && magGrip > 0) { fingerDir.lerp(V(0.8, 0.45, 0.15), magGrip).normalize(); palmDir.lerp(V(0.1, -0.1, 1), magGrip).normalize(); curl = THREE.MathUtils.lerp(curl, 0.8, magGrip); }
       // the IK drives the wrist: step back from the palm centre along the knuckles and off the palm surface
-      const palmC = toWorld(s === 'R' ? handR : handL);
+      let palmC = toWorld(s === 'R' ? handR : handL);
+      if (sp) palmC = s === 'L' && magGrip > 0 ? sp.palm.clone().lerp(palmC, magGrip) : sp.palm.clone();
       // C4: keep the right palm beside the keypad so only the fingertips cover it and the display stays readable
       if (grip === 'c4' && s === 'R') palmC.addScaledVector(wr, 0.08).addScaledVector(wf, 0.03).addScaledVector(wu, 0.025);
-      if (s === 'L' && (grip === 'rifle') && magGrip < 0.5) palmC.addScaledVector(wr, -0.012).addScaledVector(wu, -0.014);
+      if (!sp && s === 'L' && (grip === 'rifle') && magGrip < 0.5) palmC.addScaledVector(wr, -0.012).addScaledVector(wu, -0.014);
       const target = palmC.addScaledVector(fingerDir, -S.palmLen * 0.55).addScaledVector(palmDir, -0.018);
       // pin the shoulder joint (the cut arm meshes are weighted to the arm chain only)
       const shW = this.group.localToWorld(this.shoulder[s].clone()); S.upper.position.copy(S.upper.parent!.worldToLocal(shW)); S.upper.updateMatrixWorld(true);
@@ -466,8 +500,9 @@ export class FPArms {
       S.hand.quaternion.copy(parentQ.invert().multiply(want)); S.hand.updateMatrixWorld(true);
       // fingers wrap the grip
       const k = curl * this.curl; const angs = [0.95, 1.15, 0.75];
-      S.curl.forEach((ch, fi) => ch.forEach((c, i) => c.b.quaternion.multiply(_q.setFromAxisAngle(c.axis, angs[i] * k * (grip === 'c4' && s === 'R' && fi === 0 ? 0.2 : 1)))));
-      S.thumbCurl.forEach((c, i) => c.b.quaternion.multiply(_q.setFromAxisAngle(c.axis, [0.35, 0.45, 0.35][i] * k)));
+      const trig = sp?.trigger && magGrip < 0.5;   // index finger rests on the trigger, straighter than the others
+      S.curl.forEach((ch, fi) => ch.forEach((c, i) => c.b.quaternion.multiply(_q.setFromAxisAngle(c.axis, angs[i] * k * (grip === 'c4' && s === 'R' && fi === 0 ? 0.2 : trig && fi === 0 ? [0.55, 0.5, 0.35][i] : 1)))));
+      S.thumbCurl.forEach((c, i) => c.b.quaternion.multiply(_q.setFromAxisAngle(c.axis, (sp ? [0.55, 0.6, 0.45][i] : [0.35, 0.45, 0.35][i]) * k)));
       S.upper.updateMatrixWorld(true);
       if (this.debug) { const hq = S.hand.getWorldQuaternion(new THREE.Quaternion()); this.debug[s] = { fingerWant: fingerDir.toArray().map(v => +v.toFixed(2)), fingerGot: S.fingerLocal.clone().applyQuaternion(hq).toArray().map(v => +v.toFixed(2)), palmGot: S.palmLocal.clone().applyQuaternion(hq).toArray().map(v => +v.toFixed(2)) }; }
     }

@@ -3,10 +3,10 @@
 // weapon rig provides them (draw / reload / fire / inspect / plant), with
 // procedural sway, bob and recoil layered on top.
 import * as THREE from 'three';
-import { WeaponDef, WEAPONS } from '../data/weapons';
+import { WeaponDef, WEAPONS, HAND_ANCHORS } from '../data/weapons';
 import { Assets } from './assets';
 import { solveIK, Look } from './characters';
-import { FPArms, GripKind, charLib } from './skinned';
+import { FPArms, GripKind, HandSpec, charLib } from './skinned';
 import { clamp, lerp } from '../core/core';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 
@@ -103,7 +103,7 @@ export class ViewModel {
     holder.add(weapon);
     if (def.category === 'c4') this.lcd = this.assets.attachLCD(weapon);
     holder.position.set(...def.view.pos);
-    if (def.category === 'knife') holder.rotation.set(0.15, 0.25, 0.35);
+    if (def.view.rot) holder.rotation.set(...def.view.rot);
     if (def.category === 'grenade') holder.rotation.set(0.2, 0.1, 0.1);
     if (def.category === 'c4') holder.rotation.set(0.75, 0, 0);
     let ikLRest: THREE.Vector3 | null = null;
@@ -158,7 +158,7 @@ export class ViewModel {
     this.sway.position.set(this.swayX + bx - this.strafe * 0.006, this.swayY + by + breathe - this.land * 0.03 - ctx.crouch * 0.008 - this.lower * 0.011 + this.vLag, this.kick * kickK + this.lower * 0.008);
     this.sway.rotation.set(this.kickRot * kickK * 1.6 + this.swayY * 2 - this.lower * 0.025, this.swayX * 2.5, this.swayX * 1.5 + bx * 2 - this.strafe * 0.045);
     const h = r.holder; h.position.set(...r.def.view.pos);
-    const baseRot = r.def.category === 'knife' ? [0.15, 0.25, 0.35] : r.def.category === 'c4' ? [0.75, 0, 0] : r.def.category === 'grenade' ? [0.2, 0.1, 0.1] : [0, 0, 0];
+    const baseRot = r.def.view.rot ? r.def.view.rot : r.def.category === 'knife' ? [0.103, 0.249, 2.816] : r.def.category === 'c4' ? [0.75, 0, 0] : r.def.category === 'grenade' ? [0.2, 0.1, 0.1] : [0, 0, 0];
     h.rotation.set(baseRot[0], baseRot[1], baseRot[2]);
     // procedural fallbacks when no authored clip exists
     if (!r.authored || !r.clips.draw) { const e = 1 - Math.pow(1 - this.drawT, 3); h.position.y -= (1 - e) * 0.25; h.rotation.x += (1 - e) * -0.9; }
@@ -211,7 +211,22 @@ export class ViewModel {
       this.fp.group.visible = !this.hidden;
       let mag = 0;
       if (r.ikL && r.ikLRest && this.reloadT >= 0) { const cur = r.holder.worldToLocal(r.ikL.getWorldPosition(new THREE.Vector3())); const d = cur.distanceTo(r.ikLRest); mag = clamp((d - 0.025) / 0.045, 0, 1); }
-      this.fp.solve(hR, hL, leftVis, wq, grip, this.keyPress, mag);
+      const A = HAND_ANCHORS[r.def.id]; let spec: { R?: HandSpec; L?: HandSpec } | undefined; let lv = leftVis;
+      if (A) {
+        // hands placed on the measured grip / handguard of this model, in the animated rig root's frame
+        const root = r.weapon.getObjectByName('W') || r.weapon; root.updateWorldMatrix(true, false); const M = root.matrixWorld;
+        const P = (v: number[]) => new THREE.Vector3(v[0], v[1], v[2]).applyMatrix4(M), D = (v: number[]) => new THREE.Vector3(v[0], v[1], v[2]).transformDirection(M).normalize();
+        const g = D(A.R.g), n = D(A.R.palm || [-1, 0, 0]), k = g.clone().cross(n).normalize();
+        spec = { R: { palm: P(A.R.p).addScaledVector(n, -0.012).addScaledVector(k, -0.008), finger: k, normal: n, curl: 1, trigger: r.def.category !== 'knife' } };
+        if (A.L) {
+          lv = true; let L: HandSpec;
+          if (A.L.type === 'under') { const nn = D([0, 1, 0]); L = { palm: P(A.L.p!).addScaledVector(nn, -0.012).addScaledVector(D([1, 0, 0]), -0.006), finger: D([0.97, 0.05, -0.25]), normal: nn, curl: 0.9 }; }
+          else if (A.L.type === 'vgrip') { const nn = D([1, 0, 0]), gg = D(A.L.g!), kk = nn.clone().cross(gg).normalize(); L = { palm: P(A.L.p!).addScaledVector(nn, -0.012).addScaledVector(kk, -0.008), finger: kk, normal: nn, curl: 1 }; }
+          else { const nn = D([1, 0.35, 0]), kk = nn.clone().cross(g).normalize(); L = { palm: P(A.R.p).addScaledVector(D([-1, 0, 0]), 0.034).addScaledVector(g, 0.012), finger: kk, normal: nn, curl: 0.85 }; }
+          spec.L = L;
+        }
+      }
+      this.fp.solve(hR, hL, lv, wq, grip, this.keyPress, mag, spec);
       return;
     }
     const sides: [string, THREE.Vector3, THREE.Vector3, number, boolean][] = [['R', shR, hR, 1, true], ['L', shL, hL, -1, leftVis]];
