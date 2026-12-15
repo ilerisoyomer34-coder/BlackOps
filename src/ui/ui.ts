@@ -7,6 +7,7 @@ import { WEAPONS, GEAR, BUY_MENU } from '../data/weapons';
 import type { Game, MatchConfig } from '../game/game';
 import type { Assets } from '../render/assets';
 import { audio } from '../core/audio';
+import { pwa } from '../core/pwa';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: any) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
@@ -44,13 +45,15 @@ export class UI {
     $('resume').onclick = () => this.onResume();
     $('pQuit').onclick = () => this.onQuit();
     $('pSettings').onclick = () => { this.show('menu'); this.panel('settings', true); };
-    $('pControls').onclick = () => { this.show('menu'); this.panel('settings', true, 'keys'); };
+    $('pControls').onclick = () => { this.show('menu'); this.panel('settings', true, document.body.classList.contains('touch') ? 'touch' : 'keys'); };
     bus.on('kill', (e: any) => this.feed(e));
+    pwa.onChange = () => this.refreshInstall(); this.refreshInstall();
     addEventListener('keydown', e => {
       if (this.keyWait) { e.preventDefault(); const action = this.keyWait; this.keyWait = null; if (e.code !== 'Escape') { this.settings.keys[action] = e.code; saveSettings(this.settings); } this.panel('settings', !!this.inGameSettings, 'keys'); }
     }, true);
   }
   inGameSettings = false;
+  refreshInstall() { const b = document.getElementById('navInstall'); if (b) b.hidden = !pwa.showInstall; }
 
   show(name: string) {
     this.screen = name;
@@ -70,6 +73,14 @@ export class UI {
     this.inGameSettings = fromGame;
     const P = $('panel'); const back = fromGame ? `<button id="backGame" style="align-self:flex-start;margin-bottom:12px">← Oyuna dön</button>` : '';
     if (go === 'quit') { P.innerHTML = `<div class="card" style="max-width:520px"><h2 class="title">Çıkış</h2><p class="sub">Tarayıcı sürümünde oyunu kapatmak için bu sekmeyi kapatabilirsin. Ayarların ve istatistiklerin bu tarayıcıda saklanır.</p><button class="primary" id="qBack">Ana menüde kal</button></div>`; $('qBack').onclick = () => this.panel('play'); return; }
+    if (go === 'install') {
+      const steps = pwa.ios
+        ? `<ol class="steps"><li>Safari'de alttaki <b>Paylaş</b> düğmesine dokun.</li><li><b>Ana Ekrana Ekle</b>'yi seç.</li><li>Ana ekrandaki <b>Tactical Strike</b> simgesinden aç: tam ekran ve yatay açılır.</li></ol>`
+        : pwa.canPrompt ? `<button class="primary" id="doInstall">Uygulamayı yükle</button>` : `<p class="sub">Tarayıcı menüsünden <b>Uygulamayı yükle</b> ya da <b>Ana ekrana ekle</b>'yi seç.</p>`;
+      P.innerHTML = `<div class="card" style="max-width:560px"><h2 class="title">Uygulama olarak yükle</h2><p class="sub">Tactical Strike telefona ve bilgisayara uygulama olarak kurulabilir. Kurulunca tam ekran açılır, ilk açılıştan sonra internetsiz de oynanır.</p>${steps}</div>`;
+      const b = document.getElementById('doInstall'); if (b) b.onclick = async () => { await pwa.install(); this.refreshInstall(); this.panel('play'); };
+      return;
+    }
     if (go === 'play') return this.renderSetup();
     if (go === 'settings') { P.innerHTML = back + this.settingsHTML(tab); this.bindSettings(); if (fromGame) $('backGame').onclick = () => { this.show('pause'); }; return; }
     if (go === 'inventory') {
@@ -114,7 +125,7 @@ export class UI {
       ${s.mode === 'competitive' ? `<div class="row"><label>Maç uzunluğu</label>${seg('length', [['standard', 'Standart (ilk 16)'], ['short', 'Kısa (ilk 9)']], s.length)}</div>` : ''}
       ${s.mode === 'practice' ? `<div class="row"><label>Botlar</label>${seg('passiveBots', [[true, 'Ateş etmesin'], [false, 'Normal']], s.passiveBots)}</div>` : ''}
       <div class="row"><label>Oyuncu adı</label><input type="text" id="sName" maxlength="16" value="${esc(s.playerName)}"></div>
-      <div class="start"><button class="primary" id="sStart">Başlat</button><span class="sub" style="margin:0">Klavye + fare gerekir • Esc: menü</span></div></div>`;
+      <div class="start"><button class="primary" id="sStart">Başlat</button><span class="sub" style="margin:0">${document.body.classList.contains('touch') ? 'Dokunmatik kontroller • ⏸ ile menü' : 'Klavye + fare gerekir • Esc: menü'}</span></div></div>`;
     document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => { this.pickMode((b as HTMLElement).dataset.m as ModeId); this.renderSetup(); }));
     document.querySelectorAll('.map').forEach(b => b.addEventListener('click', () => { s.mapId = (b as HTMLElement).dataset.id!; this.renderSetup(); }));
     document.querySelectorAll('.seg').forEach(g => g.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
@@ -130,13 +141,14 @@ export class UI {
     const range = (id: string, label: string, min: number, max: number, step: number, val: number, fmt = (v: number) => String(v)) => `<div class="row"><label>${label}</label><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b data-show="${id}">${fmt(val)}</b></div>`;
     const tog = (id: string, label: string, val: boolean) => `<div class="row"><label>${label}</label><div class="seg" data-tog="${id}"><button data-v="1" class="${val ? 'sel' : ''}">Açık</button><button data-v="0" class="${!val ? 'sel' : ''}">Kapalı</button></div></div>`;
     const sel = (id: string, label: string, opts: [string, string][], val: string) => `<div class="row"><label>${label}</label><select data-sel="${id}">${opts.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
-    const tabs = `<div class="tabs">${[['', 'Oyun'], ['video', 'Görüntü'], ['audio', 'Ses'], ['xh', 'Nişangâh'], ['keys', 'Tuşlar'], ['access', 'Erişilebilirlik']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'primary' : ''}">${l}</button>`).join('')}</div>`;
+    const tabs = `<div class="tabs">${[['', 'Oyun'], ['video', 'Görüntü'], ['audio', 'Ses'], ['xh', 'Nişangâh'], ['keys', 'Tuşlar'], ['touch', 'Dokunmatik'], ['access', 'Erişilebilirlik']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'primary' : ''}">${l}</button>`).join('')}</div>`;
     let body = '';
     if (tab === '') body = range('sens', 'Hassasiyet', 0.2, 6, 0.05, S.sens) + range('zoomSens', 'Dürbün hassasiyeti', 0.3, 2, 0.05, S.zoomSens) + tog('invertY', 'Ters Y ekseni', S.invertY) + tog('rawInput', 'Ham fare girdisi', S.rawInput) + range('fov', 'Görüş alanı (FOV)', 75, 110, 1, S.fov) + range('vmFov', 'Silah FOV', 54, 74, 1, S.vmFov);
     if (tab === 'video') body = sel('quality', 'Grafik kalitesi', [['low', 'Düşük (gölgesiz)'], ['medium', 'Orta'], ['high', 'Yüksek']], S.quality) + sel('texQuality', 'Asker doku kalitesi', [['4k', 'Ultra — 4K (güçlü ekran kartı)'], ['2k', 'Yüksek — 2K'], ['1k', 'Orta — 1K']], S.texQuality) + range('renderScale', 'Çözünürlük ölçeği', 0.5, 1.5, 0.05, S.renderScale, v => Math.round(v * 100) + '%') + tog('showFps', 'FPS göster', S.showFps) + `<p class="sub">Kalite değişikliği bir sonraki maçta tam uygulanır. Doku kalitesi sayfa yeniden yüklenince değişir.</p>`;
     if (tab === 'audio') body = range('master', 'Ana ses', 0, 1, 0.01, S.master, v => Math.round(v * 100) + '%') + range('sfx', 'Efektler', 0, 1, 0.01, S.sfx, v => Math.round(v * 100) + '%') + range('ui', 'Arayüz', 0, 1, 0.01, S.ui, v => Math.round(v * 100) + '%') + range('ambience', 'Ortam', 0, 1, 0.01, S.ambience, v => Math.round(v * 100) + '%');
     if (tab === 'xh') body = sel('xh.style', 'Stil', [['classic', 'Klasik'], ['cross', 'Artı + nokta'], ['dot', 'Yalnız nokta']], x.style) + `<div class="row"><label>Renk</label><input type="color" data-color="1" value="${x.color}"></div>` + range('xh.size', 'Uzunluk', 1, 12, 0.5, x.size) + range('xh.gap', 'Boşluk', -2, 10, 0.5, x.gap) + range('xh.thick', 'Kalınlık', 1, 4, 0.5, x.thick) + tog('xh.dot', 'Merkez nokta', x.dot) + tog('xh.outline', 'Dış çizgi', x.outline) + tog('xh.dynamic', 'Dinamik (isabete göre açılır)', x.dynamic) + `<canvas id="xhPrev" width="120" height="120" style="background:#555;border-radius:8px;margin-top:8px"></canvas>`;
     if (tab === 'keys') body = `<div class="keys">${Object.keys(DEFAULT_KEYS).map(k => `<span>${KEY_LABELS[k]}</span><button data-key="${k}">${this.keyWait === k ? 'Bir tuşa bas…' : esc(prettyKey(S.keys[k]))}</button>`).join('')}</div><div class="row" style="margin-top:12px"><button id="kReset">Varsayılana dön</button></div><p class="sub">Sol fare: ateş • Sağ fare: dürbün / ağır bıçak • Tekerlek: silah değiştir • Esc: duraklat</p>`;
+    if (tab === 'touch') body = range('touchSens', 'Bakış hassasiyeti', 0.3, 3, 0.05, S.touchSens) + range('touchScale', 'Buton boyutu', 0.7, 1.5, 0.05, S.touchScale, v => Math.round(v * 100) + '%') + range('touchOpacity', 'Buton saydamlığı', 0.2, 1, 0.05, S.touchOpacity, v => Math.round(v * 100) + '%') + tog('touchLeftFire', 'Sol ateş butonu', S.touchLeftFire) + `<p class="sub" style="margin-top:12px">Sol başparmak: hareket (hafif itiş = yavaş ve isabetli yürüyüş). Sağ taraf: sürükleyerek nişan al; ateş butonuna basılıyken de sürükleyebilirsin. Silah çubuğunda aynı silaha tekrar dokunmak silahı inceler.</p>`;
     if (tab === 'access') body = tog('shake', 'Ekran sarsıntısı', S.shake) + tog('flashReduce', 'Flaş parlaklığını azalt', S.flashReduce) + tog('blood', 'Kan efekti (kapalıyken gri toz)', S.blood) + range('hudScale', 'HUD ölçeği', 0.75, 1.4, 0.05, S.hudScale, v => Math.round(v * 100) + '%') + sel('colorblind', 'Renk körlüğü profili', [['none', 'Yok'], ['deut', 'Döteranopi'], ['prot', 'Protanopi'], ['trit', 'Tritanopi']], S.colorblind);
     return `<div class="card" style="max-width:760px"><h2 class="title">Ayarlar</h2><p class="sub">Değişiklikler otomatik kaydedilir.</p>${tabs}${body}<div class="row" style="margin-top:12px"><button id="sReset">Tüm ayarları sıfırla</button></div></div>`;
   }
@@ -144,7 +156,7 @@ export class UI {
     const S = this.settings as any; const save = () => { saveSettings(this.settings); this.onSettings(); this.xhKey = ''; this.drawXhPreview(); };
     const setPath = (p: string, v: any) => { if (p.startsWith('xh.')) (S.crosshair as any)[p.slice(3)] = v; else S[p] = v; };
     document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => this.panel('settings', this.inGameSettings, (b as HTMLElement).dataset.tab!)));
-    document.querySelectorAll('input[data-set]').forEach(i => i.addEventListener('input', () => { const el = i as HTMLInputElement; const v = +el.value; setPath(el.dataset.set!, v); const sh = document.querySelector(`[data-show="${el.dataset.set}"]`); if (sh) sh.textContent = el.dataset.set!.match(/master|sfx|ui|ambience|renderScale|hudScale/) ? Math.round(v * 100) + '%' : String(v); save(); }));
+    document.querySelectorAll('input[data-set]').forEach(i => i.addEventListener('input', () => { const el = i as HTMLInputElement; const v = +el.value; setPath(el.dataset.set!, v); const sh = document.querySelector(`[data-show="${el.dataset.set}"]`); if (sh) sh.textContent = el.dataset.set!.match(/master|sfx|ui|ambience|renderScale|hudScale|touchScale|touchOpacity/) ? Math.round(v * 100) + '%' : String(v); save(); }));
     document.querySelectorAll('[data-tog]').forEach(g => g.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { setPath((g as HTMLElement).dataset.tog!, (b as HTMLElement).dataset.v === '1'); g.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b)); save(); })));
     document.querySelectorAll('select[data-sel]').forEach(s => s.addEventListener('change', () => { setPath((s as HTMLElement).dataset.sel!, (s as HTMLSelectElement).value); save(); }));
     document.querySelectorAll('input[data-color]').forEach(i => i.addEventListener('input', () => { S.crosshair.color = (i as HTMLInputElement).value; save(); }));
@@ -169,7 +181,7 @@ export class UI {
 
   hud(g: Game, view: { yaw: number; pos: THREE.Vector3; spectating: any; fps: number; spread: number; scoped: boolean; now: number }) {
     const p = g.player; const r = g.rules; const now = view.now;
-    document.documentElement.style.setProperty('--hs', String(this.settings.hudScale));
+    document.documentElement.style.setProperty('--hs', String(this.settings.hudScale * (document.body.classList.contains('touch') ? Math.min(1, Math.max(0.55, innerHeight / 760)) : 1)));
     const ctSq = g.squadOfSide('CT'), tSq = g.squadOfSide('T');
     $('scCT').textContent = String(r.roundBased ? g.score[ctSq] : (r.ffa ? (g.agents.filter(a => !a.dummy).sort((a, b) => b.stats.kills - a.stats.kills)[0]?.stats.kills || 0) : 0));
     $('scT').textContent = String(r.roundBased ? g.score[tSq] : p.stats.kills);

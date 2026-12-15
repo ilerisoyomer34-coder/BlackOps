@@ -1,6 +1,8 @@
 // Bootstrap + main loop. Fixed 64 Hz simulation, interpolated rendering.
 import * as THREE from 'three';
-import { loadSettings, saveSettings, Input, bus, saveStats, loadStats, clamp } from './core/core';
+import { loadSettings, saveSettings, Input, bus, saveStats, loadStats, clamp, isMobileDevice } from './core/core';
+import { initPWA, cacheLoadedAssets } from './core/pwa';
+import { TouchControls, enterImmersive } from './ui/touch';
 import { audio } from './core/audio';
 import { Assets } from './render/assets';
 import { Effects } from './render/effects';
@@ -24,6 +26,20 @@ const settings = loadSettings();
 const input = new Input(settings, canvas);
 const assets = new Assets();
 const ui = new UI(settings, assets);
+// phones / tablets: touch controls instead of pointer lock
+const TOUCH = isMobileDevice();
+let touch: TouchControls | null = null;
+if (TOUCH) {
+  input.touch = true; document.body.classList.add('touch');
+  touch = new TouchControls(input, settings);
+  touch.onPause = () => { if (game && ui.screen === 'hud' && !ui.buyOpen) input.unlock(); };
+  touch.onSlot = (slot: string) => {
+    if (!game || !game.player.alive) return;
+    const n = { primary: 1, secondary: 2, knife: 3, nade: 4, c4: 5 }[slot as 'primary']; if (!n) return;
+    if (game.player.slot === slot && slot !== 'nade') input.virtHit.add('inspect'); else input.virtHit.add('slot' + n);
+  };
+}
+initPWA();
 const camera = new THREE.PerspectiveCamera(74, 16 / 9, 0.05, 900);
 camera.rotation.order = 'YXZ';
 let fx: Effects; let vm: ViewModel; let sprites: ReturnType<typeof spriteTextures>;
@@ -35,6 +51,7 @@ const labels = new Map<number, THREE.Sprite>();
 
 function resize() {
   const w = innerWidth, h = innerHeight; const pr = Math.min(devicePixelRatio, 2) * settings.renderScale;
+  touch?.applyLayout();
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
   fx?.setScale(h * pr);
 }
@@ -63,10 +80,11 @@ async function boot() {
   ui.loading(1, 'Hazır'); await frameWait();
   ui.show('menu'); ui.panel('play');
   ui.onStart = startMatch; ui.onResume = resume; ui.onQuit = quitToMenu;
-  ui.onSettings = () => { audio.setVolumes({ master: settings.master, sfx: settings.sfx, ui: settings.ui, amb: settings.ambience }); resize(); if (fx) fx.blood = settings.blood; };
+  ui.onSettings = () => { audio.setVolumes({ master: settings.master, sfx: settings.sfx, ui: settings.ui, amb: settings.ambience }); resize(); if (fx) fx.blood = settings.blood; touch?.applyLayout(); };
   audio.setVolumes({ master: settings.master, sfx: settings.sfx, ui: settings.ui, amb: settings.ambience });
   requestAnimationFrame(frame);
   (window as any).__TS = testHooks();
+  setTimeout(cacheLoadedAssets, 1500);
 }
 const frameWait = () => new Promise(r => setTimeout(r, 16));
 
@@ -94,6 +112,7 @@ function shade(hex: string, k: number) { const n = parseInt(hex.slice(1), 16); c
 
 // ------------------------------------------------------------------ match lifecycle
 function startMatch(cfg: MatchConfig) {
+  if (TOUCH) enterImmersive();   // inside the "start" tap: fullscreen + landscape where the browser allows it
   lastCfg = cfg; disposeGame();
   ui.show('loading'); ui.loading(0.3, 'Harita oluşturuluyor…');
   setTimeout(() => {
@@ -120,7 +139,7 @@ function disposeGame() {
   for (const s of labels.values()) s.material.map?.dispose(); labels.clear();
   game.scene.clear(); game = null;
 }
-function quitToMenu() { input.enabled = false; input.unlock(); audio.ambience(false); disposeGame(); ui.show('menu'); ui.panel('play'); }
+function quitToMenu() { input.enabled = false; input.unlock(); touch?.show(false); audio.ambience(false); disposeGame(); ui.show('menu'); ui.panel('play'); }
 function resume() { paused = false; ui.show('hud'); input.lock(); }
 
 bus.on('pointerlock', (locked: boolean) => {
@@ -165,7 +184,7 @@ bus.on('flashed', (e: any) => { if (game) ui.flashed(e.dur, e.strength, game.tim
 bus.on('shake', (e: any) => { if (!game || !settings.shake) return; const d = e.p.distanceTo(game.player.pos); shake = Math.max(shake, e.k * clamp(1 - d / 30, 0, 1) * 0.6); });
 bus.on('kill', (e: any) => { if (game && e.victim === game.player && game.rules.roundBased) setTimeout(() => { if (game && !game.player.alive) spectate = nextSpectate(null); }, 1500); });
 bus.on('matchEnd', () => {
-  if (!game) return; const g = game; input.unlock(); input.enabled = false;
+  if (!game) return; const g = game; input.unlock(); input.enabled = false; touch?.show(false);
   const st = loadStats(); st.matches++; if (g.matchWinner === 0) st.wins++; st.kills += g.player.stats.kills; st.deaths += g.player.stats.deaths; st.hs += g.player.stats.hs; saveStats(st);
   setTimeout(() => { if (game !== g) return; ui.show('results'); ui.results(g, quitToMenu, () => lastCfg && startMatch(lastCfg)); }, 2500);
 });
@@ -179,7 +198,7 @@ function nextSpectate(cur: any) {
 function playerCmd() {
   const g = game!; const p = g.player; const c = emptyCmd(); const K = (a: string) => input.key(a);
   const uiBlock = ui.buyOpen;
-  c.fwd = (K('forward') ? 1 : 0) - (K('back') ? 1 : 0); c.side = (K('right') ? 1 : 0) - (K('left') ? 1 : 0);
+  c.fwd = (K('forward') ? 1 : 0) - (K('back') ? 1 : 0) + input.axis.y; c.side = (K('right') ? 1 : 0) - (K('left') ? 1 : 0) + input.axis.x;
   if (uiBlock) { c.fwd = c.side = 0; }
   c.jump = input.hit('jump') || (K('jump') && false); c.crouch = K('crouch'); c.walk = K('walk');
   c.attack = input.mouse.left && !uiBlock; c.attack2 = input.mouse.right && !uiBlock; c.attackPressed = input.mouse.leftPressed && !uiBlock; c.attack2Pressed = input.mouse.rightPressed && !uiBlock;
@@ -211,6 +230,7 @@ addEventListener('keydown', e => {
   if (ui.buyOpen && /^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5); const btn = document.querySelectorAll('#buyCols .it')[n - 1] as HTMLElement | undefined; btn?.click(); }
 });
 canvas.addEventListener('click', () => { if (game && ui.screen === 'hud' && !input.locked && !ui.buyOpen) input.lock(); });
+document.getElementById('buyClose')?.addEventListener('click', () => { if (ui.buyOpen) toggleBuy(); });
 
 // ------------------------------------------------------------------ frame
 const _eye = new THREE.Vector3(), _f = new THREE.Vector3();
@@ -229,6 +249,7 @@ function frame(t: number) {
   }
   const mdx = input.mouse.dx, mdy = input.mouse.dy; input.mouse.dx = 0; input.mouse.dy = 0;
   ui.toggleScores(input.key('scores') || g.state === 'matchEnd'); ui.toggleBigmap(input.key('map'));
+  if (touch) { const on = ui.screen === 'hud' && !ui.buyOpen && !paused && g.state !== 'matchEnd'; if (on !== touch.active) touch.show(on); if (on) touch.update(g); }
   // fixed-step simulation
   if (!paused && g.state !== 'matchEnd' || (g.state === 'matchEnd' && !paused)) {
     acc += dt; let n = 0;
@@ -341,7 +362,7 @@ function testHooks() {
     pose(x: number, y: number, z: number, yaw: number, pitch: number) { if (!game) return; const p = game.player; p.pos.set(x, y, z); p.prev.copy(p.pos); look.yaw = yaw; look.pitch = pitch; },
     setPaused(v: boolean) { paused = v; },
     equip(id: string) { if (!game) return; const p = game.player; const d = WEAPONS[id]; if (d.slot === 1) p.inv.primary = { def: d, mag: d.mag, reserve: d.reserve }; else if (d.slot === 2) p.inv.secondary = { def: d, mag: d.mag, reserve: d.reserve }; game.switchTo(p, d.slot === 1 ? 'primary' : d.slot === 2 ? 'secondary' : d.slot === 3 ? 'knife' : d.slot === 4 ? 'nade' : 'c4'); vm.equip(d, true); },
-    vm: () => vm, renderer, camera, prettyKey, input,
+    vm: () => vm, renderer, camera, prettyKey, input, touch: () => touch,
   };
 }
 

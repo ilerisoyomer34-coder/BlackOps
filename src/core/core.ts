@@ -22,6 +22,8 @@ export interface Settings {
   shake: boolean; flashReduce: boolean; blood: boolean; hudScale: number; colorblind: 'none' | 'deut' | 'prot' | 'trit';
   showFps: boolean; playerName: string;
   keys: Record<string, string>;
+  /** touch controls (phones / tablets) */
+  touchSens: number; touchScale: number; touchOpacity: number; touchLeftFire: boolean; touchAutoCrouch: boolean;
 }
 
 export const DEFAULT_KEYS: Record<string, string> = {
@@ -37,20 +39,28 @@ export const KEY_LABELS: Record<string, string> = {
 
 const SETTINGS_KEY = 'tacticalstrike.settings';
 const SETTINGS_VERSION = 1;
+/** Phone / tablet: coarse pointer or a mobile user agent. */
+export function isMobileDevice() {
+  const nav: any = typeof navigator !== 'undefined' ? navigator : {};
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent || '') || (coarse && (nav.maxTouchPoints || 0) > 0) || (/Macintosh/.test(nav.userAgent || '') && (nav.maxTouchPoints || 0) > 1);
+}
 /** 4K on desktops with plenty of memory, 2K elsewhere (phones/tablets: 1K). */
 export function autoTexQuality(): '4k' | '2k' | '1k' {
   const nav: any = typeof navigator !== 'undefined' ? navigator : {};
-  const mobile = /Android|iPhone|iPad|Mobile/i.test(nav.userAgent || '');
-  if (mobile) return '1k';
+  if (isMobileDevice()) return '1k';
   return (nav.deviceMemory ?? 8) >= 8 ? '4k' : '2k';
 }
 export function defaultSettings(): Settings {
   return {
-    version: SETTINGS_VERSION, sens: 1.6, zoomSens: 1, invertY: false, rawInput: true, fov: 90, vmFov: 64, quality: 'medium', renderScale: 1, texQuality: autoTexQuality(),
+    version: SETTINGS_VERSION, sens: 1.6, zoomSens: 1, invertY: false, rawInput: true, fov: 90, vmFov: 64,
+    // phones: no real-time sun shadows, ~1.5× pixel ratio, 1K soldier textures
+    quality: isMobileDevice() ? 'low' : 'medium', renderScale: isMobileDevice() ? 0.75 : 1, texQuality: autoTexQuality(),
     master: 0.8, sfx: 1, ui: 0.7, ambience: 0.5,
     crosshair: { style: 'classic', color: '#5cff7a', size: 5, gap: 3, thick: 2, dot: false, outline: true, dynamic: false },
     shake: true, flashReduce: false, blood: true, hudScale: 1, colorblind: 'none', showFps: false, playerName: 'Oyuncu',
     keys: { ...DEFAULT_KEYS },
+    touchSens: 1, touchScale: 1, touchOpacity: 0.55, touchLeftFire: true, touchAutoCrouch: false,
   };
 }
 export function loadSettings(): Settings {
@@ -75,6 +85,8 @@ export class Input {
   mouse = { dx: 0, dy: 0, left: false, right: false, leftPressed: false, rightPressed: false, wheel: 0 };
   locked = false;
   enabled = false;
+  /** touch: held actions, one-shot actions, analog move stick (x = right, y = forward, -1..1) */
+  touch = false; virt = new Set<string>(); virtHit = new Set<string>(); axis = { x: 0, y: 0 };
   onKeyAny: ((code: string) => boolean) | null = null; // capture for rebinding
   constructor(public settings: Settings, private el: HTMLElement) {
     addEventListener('keydown', e => {
@@ -97,16 +109,19 @@ export class Input {
     el.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === el; if (!this.locked) { this.down.clear(); this.mouse.left = this.mouse.right = false; } bus.emit('pointerlock', this.locked); });
   }
-  key(action: string) { return this.down.has(this.settings.keys[action]); }
-  hit(action: string) { const c = this.settings.keys[action]; if (this.pressed.has(c)) { this.pressed.delete(c); return true; } return false; }
+  key(action: string) { return this.down.has(this.settings.keys[action]) || this.virt.has(action); }
+  hit(action: string) { const c = this.settings.keys[action]; if (this.pressed.has(c)) { this.pressed.delete(c); return true; } if (this.virtHit.has(action)) { this.virtHit.delete(action); return true; } return false; }
+  /** Touch devices have no pointer lock: "locked" simply means the game owns the screen. Emitted async like the real event. */
+  private setTouchLock(on: boolean) { if (this.locked === on) return; this.locked = on; if (!on) { this.virt.clear(); this.axis.x = this.axis.y = 0; this.mouse.left = this.mouse.right = false; } setTimeout(() => bus.emit('pointerlock', on), 0); }
   async lock() {
+    if (this.touch) { this.setTouchLock(true); return; }
     try {
       const p: any = (this.el as any).requestPointerLock(this.settings.rawInput ? { unadjustedMovement: true } : undefined);
       if (p && p.catch) await p.catch(() => (this.el as any).requestPointerLock());
     } catch { try { (this.el as any).requestPointerLock(); } catch { /* refused */ } }
   }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
-  endTick() { this.pressed.clear(); this.mouse.leftPressed = false; this.mouse.rightPressed = false; this.mouse.wheel = 0; }
+  unlock() { if (this.touch) { this.setTouchLock(false); return; } if (document.pointerLockElement) document.exitPointerLock(); }
+  endTick() { this.pressed.clear(); this.virtHit.clear(); this.mouse.leftPressed = false; this.mouse.rightPressed = false; this.mouse.wheel = 0; }
 }
 
 // ---------------- helpers ----------------

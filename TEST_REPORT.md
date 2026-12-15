@@ -59,7 +59,25 @@
 - Üçüncü şahısta botlar tüfeği iki elle tutuyor.
 - 10 karakterin animasyon ve IK maliyeti kare başına 0,47 ms (CPU).
 
+## Mobil ve PWA testi (Android Chrome emülasyonu, 844×390, dokunmatik)
+
+| Kontrol | Sonuç |
+| --- | --- |
+| Dokunmatik algılama ve mobil varsayılanlar | evet (gölgesiz, 0,75 ölçek, 1K doku) |
+| Service worker ve manifest | etkin; tam ekran, yatay, 3 simge |
+| Hareket çubuğu ileri | oyuncu yürüdü (yaklaşık 8 m) |
+| Sağdan 80 piksel sürükleme | 20° dönüş |
+| Ateş butonu | şarjör azaldı |
+| Zıplama, silah çubuğu | çalışıyor |
+| Satın alma aç/kapat, duraklat/devam | çalışıyor |
+| Dikey ekran | "yan çevir" uyarısı görünüyor |
+| İkinci açılıştan sonra internetsiz açılış | başarılı (69 varlık önbellekte) |
+| Masaüstü | dokunmatik katman yok, bot simülasyonu hatasız |
+
 ## Bilinen sınırlar
+
+- Uygulama kurma ve çevrimdışı oynama için oyunun kendi https sitesinden açılması gerekir. Claude önizlemesi gibi gömülü sayfalarda service worker çalışmayabilir; oyunun kendisi normal çalışır.
+- iPhone'da tarayıcı içinden tam ekran ve yön kilidi yoktur; tam ekran için Ana Ekrana Ekle ile kurulmalıdır.
 
 - Animasyon kaynağında yan adım ve geri yürüme klibi yok. Bu hareketler ileri yürüyüş klibinin kalçası döndürülerek ve adım tersine oynatılarak üretiliyor.
 

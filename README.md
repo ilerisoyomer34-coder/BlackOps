@@ -21,6 +21,34 @@ Tarayıcıda çalışan, raund tabanlı taktik FPS. Özgün bir proje: **Vanguar
 
 Tüm tuşlar Ayarlar → Tuşlar'dan değiştirilebilir.
 
+### Telefon ve tablet
+
+Oyun dokunmatik cihazı kendisi tanır ve yatay ekranda oynanır. Telefon dik tutulursa "yan çevir" uyarısı çıkar; maç başlarken tam ekrana geçer.
+
+| Kontrol | Eylem |
+| --- | --- |
+| Sol başparmak (ekranın sol tarafı) | Hareket çubuğu. Hafif itiş yavaş ve isabetli yürüyüştür (Shift gibi). |
+| Sağ taraf: sürükle | Nişan. Ateş butonuna basılıyken de sürüklenebilir. |
+| Kırmızı nişan butonları (sağ büyük, sol küçük) | Ateş. Bomba elindeyse basılı tutunca kurar. |
+| ◎ | Dürbün / ağır bıçak |
+| ↑ / ↓ | Zıpla / çömel (aç-kapa) |
+| ⟳ | Şarjör değiştir |
+| E | Etkileşim: bombayı çöz, rehine (basılı tut) |
+| $ | Satın alma menüsü |
+| ☰ / ⏸ | Skor tablosu (basılı tut) / duraklat |
+| Alttaki silah çubuğu | Silah seç. Aynı silaha tekrar dokunmak silahı inceler. |
+
+Ayarlar → Dokunmatik'ten bakış hassasiyeti, buton boyutu, buton saydamlığı ve sol ateş butonu ayarlanabilir. Telefonda varsayılan ayarlar: gölgesiz grafik, 0,75 çözünürlük ölçeği ve 1K asker dokuları.
+
+### Uygulama olarak kurma (PWA)
+
+Oyun bir web sitesinde (https) yayınlandığında uygulama olarak kurulabilir:
+
+- **Android / bilgisayar:** menüdeki *Uygulamayı yükle* butonu ya da tarayıcının yükle seçeneği.
+- **iPhone:** Safari → Paylaş → *Ana Ekrana Ekle*.
+
+Kurulan uygulama tam ekran ve yatay açılır. İlk açılıştan sonra modeller ve dokular cihazda saklanır, oyun internetsiz de çalışır. Yeni sürüm yayınlanınca bir sonraki açılışta kendiliğinden güncellenir.
+
 ## İçerik
 
 - **CS2 hareket fiziği:**
@@ -58,7 +86,8 @@ npx tsc --noEmit -p .   # tip kontrolü
 | `src/world` | harita kurulumu, prosedürel dokular, gezinme ızgarası |
 | `src/game` | ajan fiziği (64 Hz, Source tarzı hareket), oyun kuralları, bot yapay zekâsı |
 | `src/render` | varlık yükleme, iskeletli askerler ve FP kollar (`skinned.ts`), silah görünümü, efektler |
-| `src/ui` | menüler, HUD, satın alma, skor tablosu, ayarlar |
+| `src/ui` | menüler, HUD, satın alma, skor tablosu, ayarlar, dokunmatik kontroller (`touch.ts`) |
+| `src/core/pwa.ts`, `sw.js`, `manifest.webmanifest`, `icons/` | uygulama olarak kurma ve çevrimdışı önbellek |
 | `tools/` | model işleme hattı (gltf-transform, Blender, paketleme) |
 | `public/assets` | oyunun yüklediği hazır modeller ve 4K/2K/1K dokular |
 
