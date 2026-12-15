@@ -5,17 +5,30 @@
 - Ortam: başsız Chrome (Playwright) ve SwiftShader (yazılım WebGL), 1280×720, doku seviyesi 2K. 4K ve 1K seviyelerinin dosyaları aynı adlarla üretildi.
 - Kontroller: `tsc --noEmit` hatasız, esbuild derlemesi başarılı.
 
+## Hareket testi (`tests/movement.ts`, 64 tick)
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Koşu hızı (bıçak) | 250 birim/sn |
+| Zıplama | 0,73 sn havada, tepe 54,7 birim |
+| İniş | dayanıklılık 14,9; 0,5 sn içinde en düşük hız 127, sonra 250'ye döner |
+| Art arda zıplama (bhop) | 250 → 208 → 177 → 156 → 142 → 132 → 123 |
+| Counter-strafe ile isabetli hıza (%34) iniş | 78 ms; sadece tuşu bırakınca 203 ms |
+| Vurulduktan 0,25 sn sonra hız | 145 birim/sn |
+
 ## Bot simülasyonları (rekabetçi, 9 bot, harita başına 3 raund)
 
 | Harita | Raundlar (kazanan:neden:süre sn) | Takılma | Hata |
 | --- | --- | --- | --- |
-| M01 Sandline | CT:time:115, CT:elim:73, CT:elim:35 | 0 | yok |
-| M02 Citadel | CT:elim:27, CT:elim:63, T:elim:47 | 0 | yok |
-| M03 Bell Quarter | CT:defuse:54, CT:defuse:72, T:elim:67 | 0 | yok |
-| M04 Reactor | T:elim:85, T:elim:18, T:elim:31 | 0 | yok |
-| M05 Canalworks | CT:time:115, CT:elim:57, CT:elim:16 | 0 | yok |
-| M06 Relic | T:elim:64, T:elim:49, T:elim:40 | 0 | yok |
-| M07–M09 | tamamlandı (bomba patlatma dahil) | 0 | yok |
+| M01 Sandline | T:bomb:76, T:elim:58, T:elim:43 | 2 | yok |
+| M02 Citadel | CT:defuse:93, CT:elim:28, CT:defuse:109 | 1 | yok |
+| M03 Bell Quarter | CT:elim:84, CT:elim:62, CT:elim:73 | 0 | yok |
+| M04 Reactor | CT:time:115, CT:elim:45, CT:elim:42 | 1 | yok |
+| M05 Canalworks | CT:time:115, CT:elim:46, CT:time:115 | 0 | yok |
+| M06 Relic | CT:elim:46, T:elim:62, T:elim:64 | 0 | yok |
+| M07 Sun Temple | CT:time:115, CT:elim:30, CT:elim:16 | 0 | yok |
+| M08 Highrise | T:bomb:103, T:elim:66, T:bomb:81 | 0 | yok |
+| M09 Rail Depot | T:elim:69, T:elim:27, CT:elim:30 | 0 | yok |
 
 Önceki turda doğrulanan modlar: Cold Office rehine, Foundry ölüm maçı ve silah yarışı, kanatçı, antrenman, sıradan.
 
@@ -31,7 +44,14 @@
   - C4: iki el yanlardan tutuyor, ekran okunuyor.
 - **Birinci şahıs, T (multicam ve zeytin eldiven):** AK-47 ve C4 kurulumu (ilerleme çubuğu ve tuş kodu).
 
+## Animasyon kontrolleri
+
+- Üçüncü şahıs pozları kontrol edildi: bekleme, yürüme, koşma, yan adım, geri gitme, çömelme, çömelerek yürüme, zıplama, şarjör değiştirme, yukarı ve aşağı nişan. Şarjör dışındaki her pozda namlu yönü ile bakış yönü arasındaki fark 0°.
+- Birinci şahısta 8 silahın tutuşu iki takımda da görüntülendi. M4 ve USP-S şarjör değiştirmede sol el şarjörü kavrıyor ve kol ekranı kapatmıyor.
+
 ## Bilinen sınırlar
+
+- Animasyon kaynağında yan adım ve geri yürüme klibi yok. Bu hareketler ileri yürüyüş klibinin kalçası döndürülerek ve adım tersine oynatılarak üretiliyor.
 
 - Ultra (4K) seviyesi yaklaşık 1,5 GB ekran belleği ister. Bellek yetmezse oyun otomatik olarak 2K'ya düşer ve sayfayı yeniden yükler.
 - Glock ve el bombaları kod içi yer tutucu modellerdir.

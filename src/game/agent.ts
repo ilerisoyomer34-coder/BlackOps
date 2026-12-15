@@ -21,6 +21,12 @@ export type SlotKey = 'primary' | 'secondary' | 'knife' | 'nade' | 'c4';
 export const PHYS = {
   gravity: 800 * UNITS, jump: 301.99 * UNITS, accel: 5.5, airAccel: 12, friction: 5.2, stop: 80 * UNITS, airCap: 30 * UNITS,
   half: 0.41, stand: 1.83, duck: 1.37, eyeStand: 1.63, eyeDuck: 1.17, step: 0.46, walkMul: 0.52, duckMul: 0.34,
+  // CS2 stamina (jump / landing slowdown): sv_staminamax 80, sv_staminajumpcost 0.08, sv_staminalandcost 0.05, sv_staminarecoveryrate 60
+  staminaMax: 80, staminaJump: 0.08, staminaLand: 0.05, staminaRecover: 60,
+  // being shot slows you down (tagging): speed × 0.5, recovering at +0.4/s (CS velocity modifier)
+  tagMin: 0.5, tagRecover: 0.4,
+  // duck spam: every crouch toggle costs duck speed, recovers over time (CS duck speed 8 → min 1.5)
+  duckSpeedMax: 8, duckSpeedMin: 1.5, duckSpeedCost: 2, duckSpeedRecover: 3,
 };
 
 let NEXT_ID = 1;
@@ -41,6 +47,7 @@ export class Agent {
   flashUntil = 0; flashDur = 0;
   plantT = 0; defuseT = 0; hostageT = 0; carrying: any = null;
   stepDist = 0; lastStepSurf = '';
+  stamina = 0; velMod = 1; duckSpeed = PHYS.duckSpeedMax; lastCrouch = false;
   lastDamagedBy = 0; lastHurt = -9;
   dummy = false; passive = false; armsLevel = 0; respawnAt = 0; spawnProtect = 0;
   cmd: Cmd = emptyCmd();
@@ -112,9 +119,15 @@ function tryMove(world: World, a: Agent, dx: number, dz: number) {
 export function moveAgent(world: World, a: Agent, wishFwd: number, wishSide: number, wishSpeed: number, jump: boolean, dt: number): { landed: number; jumped: boolean } {
   const res = { landed: 0, jumped: false };
   // crouch transitions (feet anchored on ground, head anchored in the air → crouch-jump)
+  // timers: stamina, tagging, duck speed
+  a.stamina = Math.max(0, a.stamina - PHYS.staminaRecover * dt);
+  a.velMod = Math.min(1, a.velMod + PHYS.tagRecover * dt);
+  if (a.crouching !== a.lastCrouch) { a.duckSpeed = Math.max(PHYS.duckSpeedMin, a.duckSpeed - PHYS.duckSpeedCost); a.lastCrouch = a.crouching; }
+  a.duckSpeed = Math.min(PHYS.duckSpeedMax, a.duckSpeed + PHYS.duckSpeedRecover * dt);
+  if (a.onGround) wishSpeed *= a.velMod;
   const target = a.crouching ? 1 : 0;
   if (target !== a.duck) {
-    const prevH = a.height; let nd = a.duck + Math.sign(target - a.duck) * dt / 0.12; nd = Math.max(0, Math.min(1, nd));
+    const prevH = a.height; let nd = a.duck + Math.sign(target - a.duck) * dt * a.duckSpeed / 8 / 0.12; nd = Math.max(0, Math.min(1, nd));
     if (nd < a.duck) { // standing up needs head room
       const testH = PHYS.stand + (PHYS.duck - PHYS.stand) * nd;
       if (!a.onGround) { const dh = testH - prevH; if (!overlaps(world, a.pos.x, a.pos.y - dh, a.pos.z, testH) && a.pos.y - dh > world.floorH(a.pos.x, a.pos.z) - 0.01) { a.pos.y -= dh; a.duck = nd; } }
@@ -133,8 +146,14 @@ export function moveAgent(world: World, a: Agent, wishFwd: number, wishSide: num
     // friction
     const sp = Math.hypot(a.vel.x, a.vel.z);
     if (sp > 1e-4) { const control = Math.max(sp, PHYS.stop); const ns = Math.max(0, sp - control * PHYS.friction * dt); a.vel.x *= ns / sp; a.vel.z *= ns / sp; }
+    // stamina slowdown (frame-rate independent form of the Source/CS code, reference 70 fps)
+    if (a.stamina > 0) { const ratio = Math.pow((PHYS.staminaMax - a.stamina) / PHYS.staminaMax, dt * 70); a.vel.x *= ratio; a.vel.z *= ratio; }
     accelerate(a, wx, wz, wishSpeed, PHYS.accel, dt, Infinity);
-    if (jump) { a.vel.y = PHYS.jump; a.onGround = false; res.jumped = true; }
+    if (jump) {
+      const ratio = a.stamina > 0 ? (PHYS.staminaMax - a.stamina) / PHYS.staminaMax : 1;   // tired legs jump lower
+      a.vel.y = PHYS.jump * ratio; a.onGround = false; res.jumped = true;
+      a.stamina = Math.min(PHYS.staminaMax, a.stamina + PHYS.staminaJump * PHYS.jump / UNITS);
+    }
   } else {
     accelerate(a, wx, wz, wishSpeed, PHYS.airAccel, dt, PHYS.airCap);
   }
@@ -179,7 +198,7 @@ export function moveAgent(world: World, a: Agent, wishFwd: number, wishSide: num
     else if (top > -Infinity && a.wasOnGround && !res.jumped && (a.pos.y - top) <= PHYS.step + 0.01) { a.pos.y = top; a.onGround = true; a.vel.y = 0; }
     else if (!res.jumped) a.onGround = false;
   }
-  if (a.onGround && !a.wasOnGround) res.landed = a.fallSpeed;
+  if (a.onGround && !a.wasOnGround) { res.landed = a.fallSpeed; a.stamina = Math.min(PHYS.staminaMax, a.stamina + PHYS.staminaLand * a.fallSpeed / UNITS); }
   a.wasOnGround = a.onGround;
   if (a.pos.y < -20) { a.pos.y = 0; a.vel.set(0, 0, 0); }
   return res;

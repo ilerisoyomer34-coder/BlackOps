@@ -20,7 +20,32 @@ export const boneBase = (n: string) => n.replace(/^.*?(mixamorig|mott_var01)/, '
 const CLIP_NAMES = { idle: 'idle simple', walk: 'simple walk', run: 'run', cidle: 'crouch idle', cwalk: 'walk crouch', jump: 'jump', death: 'simple death', cdeath: 'crouch death', reload: 'reload idle', rwalk: 'reload walk', rrun: 'reload run', rcrouch: 'reload crouch', shoot: 'simple shoot', cshoot: 'crouch shoot' } as const;
 type ClipKey = keyof typeof CLIP_NAMES | 'aim';
 
-export interface CharTemplate { root: THREE.Group; scale: number; clips: Partial<Record<ClipKey, THREE.AnimationClip>>; weaponOffset: THREE.Matrix4; id: string }
+export interface CharTemplate {
+  root: THREE.Group; scale: number; clips: Partial<Record<ClipKey, THREE.AnimationClip>>; weaponOffset: THREE.Matrix4; id: string;
+  /** lower-body (hips + legs) and upper-body (spine and above) halves of every clip, for layered playback */
+  lower: Partial<Record<ClipKey, THREE.AnimationClip>>; upper: Partial<Record<ClipKey, THREE.AnimationClip>>;
+  /** ground speed (m/s) the locomotion clips were authored at — playback is phase-matched so feet don't slide */
+  gait: { walk: number; run: number; cwalk: number };
+}
+const LOWER_BONES = /^(Hips|(Left|Right)(UpLeg|Leg|Foot|ToeBase|Toe_End))$/;
+function splitClip(clip: THREE.AnimationClip, lower: boolean) {
+  const tracks = clip.tracks.filter(t => { const n = t.name.slice(0, t.name.lastIndexOf('.')); return LOWER_BONES.test(boneBase(n)) === lower; });
+  return new THREE.AnimationClip(clip.name + (lower ? '#lo' : '#up'), clip.duration, tracks.map(t => t.clone()));
+}
+/** Authored ground speed of a locomotion clip: backward speed of the planted (lower) foot, root space. */
+function gaitSpeed(scene: THREE.Object3D, root: THREE.Object3D, clip: THREE.AnimationClip, B: Map<string, THREE.Bone>) {
+  const mixer = new THREE.AnimationMixer(scene); const act = mixer.clipAction(clip); act.play();
+  const L = B.get('LeftFoot'), R = B.get('RightFoot'); if (!L || !R) return 1.4;
+  const inv = new THREE.Matrix4(); const n = 40; let prev: [THREE.Vector3, THREE.Vector3] | null = null; let sum = 0, cnt = 0;
+  for (let i = 0; i <= n; i++) {
+    act.time = clip.duration * i / n; mixer.update(0); root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
+    const l = L.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv), r = R.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    if (prev) { const planted = l.y < r.y ? 0 : 1; const cur = planted ? r : l; const dz = cur.z - prev[planted].z; sum += Math.abs(dz); cnt++; }
+    prev = [l, r];
+  }
+  act.stop(); mixer.uncacheRoot(scene);
+  return cnt ? (sum / cnt) / (clip.duration / n) : 1.4;
+}
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
 
@@ -163,13 +188,17 @@ export class CharacterLibrary {
         const hp = rh.getWorldPosition(new THREE.Vector3()), lp = lh.getWorldPosition(new THREE.Vector3());
         const mp = mid ? mid.getWorldPosition(new THREE.Vector3()) : hp.clone();
         const grip = hp.clone().lerp(mp, 0.55);
-        const f = lp.clone().sub(grip).normalize().lerp(new THREE.Vector3(0, 0, -1), 0.35).normalize();
+        const f = lp.clone().sub(grip).normalize();
         const Z = f.clone().negate(); const X = new THREE.Vector3(0, 1, 0).cross(Z).normalize(); const Y = Z.clone().cross(X);
         const W = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(grip);
         off.copy(rh.matrixWorld).invert().multiply(W);
       }
       mixer.stopAllAction(); mixer.uncacheRoot(scene);
-      this.templates[id] = { root, scale: s, clips, weaponOffset: off, id };
+      const lower: CharTemplate['lower'] = {}, upper: CharTemplate['upper'] = {};
+      for (const k of Object.keys(clips) as ClipKey[]) { lower[k] = splitClip(clips[k]!, true); upper[k] = splitClip(clips[k]!, false); }
+      const gs = (c?: THREE.AnimationClip, d = 1.4) => c ? THREE.MathUtils.clamp(gaitSpeed(scene, root, c, tb), 0.5, 8) : d;
+      const gait = { walk: gs(lower.walk, 1.5), run: gs(lower.run, 4.5), cwalk: gs(lower.cwalk, 1.2) };
+      this.templates[id] = { root, scale: s, clips, weaponOffset: off, id, lower, upper, gait };
     }
     for (const id of ['armsCT', 'armsT']) { const g = gltfs[id]; if (g) this.arms[id] = { root: g.scene, cfg: MIXAMO_ARMS }; }
     this.loaded = Object.keys(this.templates).length > 0;
@@ -178,11 +207,23 @@ export class CharacterLibrary {
 export const charLib = new CharacterLibrary();
 
 // ---------------------------------------------------------------- third person
+/**
+ * Layered third-person character (CS-style):
+ *  - lower body: phase-locked locomotion blend (idle / walk / run / crouch-walk) with stride matching, hips turned
+ *    toward the movement direction (strafe), backpedal by reversed phase, jump on top;
+ *  - upper body: rifle stance, reload (timed to the weapon), planting;
+ *  - aim solver: the spine is rotated until the weapon's barrel points exactly along the agent's view (yaw+pitch);
+ *  - full-body death.
+ */
 export class SkinnedCharacter implements CharModelLike {
+  static dbg = { noAim: false };
   root = new THREE.Group(); body: THREE.Object3D; mixer: THREE.AnimationMixer;
-  bones: Map<string, THREE.Bone>; actions: Partial<Record<ClipKey, THREE.AnimationAction>> = {};
-  current: ClipKey | null = null; dead = false; weapon: THREE.Object3D | null = null; muzzleLocal = new THREE.Vector3();
-  private kick = 0; private tmpl: CharTemplate; private legYaw = 0; private aimPitch = 0;
+  bones: Map<string, THREE.Bone>; dead = false; weapon: THREE.Object3D | null = null; muzzleLocal = new THREE.Vector3();
+  private tmpl: CharTemplate; private lo: Partial<Record<ClipKey, THREE.AnimationAction>> = {}; private up: Partial<Record<ClipKey, THREE.AnimationAction>> = {};
+  private full: Partial<Record<ClipKey, THREE.AnimationAction>> = {};
+  private phase = 0; private legYaw = 0; private back = 0; private moveW = 0; private runW = 0; private crouchW = 0; private airW = 0;
+  private reloadW = 0; private plantW = 0; private deathW = 0; private kick = 0; private wasAir = false; private deathKey: ClipKey = 'death';
+  private aimPitch = 0;
 
   constructor(id: string) {
     const t = charLib.templates[id]; this.tmpl = t;
@@ -190,15 +231,13 @@ export class SkinnedCharacter implements CharModelLike {
     this.body.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     const scene = this.body.children[0].children[0];
     this.mixer = new THREE.AnimationMixer(scene); this.bones = bonesByBase(scene);
-    for (const k of Object.keys(t.clips) as ClipKey[]) { const a = this.mixer.clipAction(t.clips[k]!); this.actions[k] = a; if (k === 'death' || k === 'cdeath' || k === 'jump') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } }
-    this.play(this.actions.aim ? 'aim' : 'idle', 0);
-  }
-  private play(k: ClipKey, fade = 0.2, timeScale = 1) {
-    const a = this.actions[k]; if (!a) return; a.timeScale = timeScale;
-    if (this.current === k) return;
-    const prev = this.current ? this.actions[this.current] : null;
-    a.reset().setEffectiveWeight(1).fadeIn(fade).play(); if (prev) prev.fadeOut(fade);
-    this.current = k;
+    const mk = (c: THREE.AnimationClip | undefined, loop = true) => { if (!c) return undefined; const a = this.mixer.clipAction(c); if (!loop) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } a.enabled = true; a.setEffectiveWeight(0); a.play(); return a; };
+    for (const k of ['idle', 'walk', 'run', 'cidle', 'cwalk'] as ClipKey[]) this.lo[k] = mk(t.lower[k]);
+    for (const k of ['walk', 'run', 'cwalk'] as ClipKey[]) if (this.lo[k]) this.lo[k]!.timeScale = 0; // phase-driven
+    this.lo.jump = mk(t.lower.jump, false);
+    for (const k of ['aim', 'cidle', 'reload'] as ClipKey[]) this.up[k] = mk(t.upper[k]);
+    if (this.up.reload) this.up.reload.timeScale = 0;
+    for (const k of ['death', 'cdeath'] as ClipKey[]) { this.full[k] = mk(t.clips[k], false); if (this.full[k]) this.full[k]!.paused = true; }
   }
   setWeapon(obj: THREE.Object3D | null, ..._unused: number[]) {
     if (this.weapon) this.weapon.removeFromParent(); this.weapon = obj; const rh = this.bones.get('RightHand');
@@ -209,44 +248,97 @@ export class SkinnedCharacter implements CharModelLike {
       obj.traverse((o: any) => { if (o.isMesh) o.castShadow = true; });
     }
   }
-  die(fromRight: boolean) { this.dead = true; this.play(this.current === 'cidle' || this.current === 'cwalk' ? 'cdeath' : 'death', 0.12); void fromRight; }
-  revive() { this.dead = false; this.current = null; this.mixer.stopAllAction(); this.play(this.actions.aim ? 'aim' : 'idle', 0); if (this.weapon) this.weapon.visible = true; }
+  die(fromRight: boolean) {
+    this.dead = true; this.deathW = 0; this.deathKey = this.crouchW > 0.5 && this.full.cdeath ? 'cdeath' : 'death';
+    const a = this.full[this.deathKey]; if (a) { a.reset(); a.paused = false; a.play(); }
+    void fromRight;
+  }
+  revive() {
+    this.dead = false; this.deathW = 0;
+    for (const k of ['death', 'cdeath'] as ClipKey[]) { const a = this.full[k]; if (a) { a.setEffectiveWeight(0); a.paused = true; } }
+    if (this.weapon) this.weapon.visible = true;
+  }
   fire() { this.kick = 1; }
 
-  update(s: CharState & { reloading?: boolean }) {
-    if (!this.dead) {
-      const sp = s.speed;
-      if (!s.onGround) this.play('jump', 0.1);
-      else if (s.crouch > 0.5 || s.planting > 0) this.play(s.reload > 0 && this.actions.rcrouch ? 'rcrouch' : sp > 0.4 ? 'cwalk' : 'cidle', 0.2, sp > 0.4 ? Math.min(1.6, sp / 1.6) : 1);
-      else if (s.reload > 0) this.play(sp > 4 ? 'rrun' : sp > 0.4 ? 'rwalk' : 'reload', 0.2);
-      else if (sp > 3.9) this.play('run', 0.2, Math.min(1.4, sp / 5.4));
-      else if (sp > 0.4) this.play('walk', 0.2, Math.min(1.8, sp / 2.2) * (this.backwards(s) ? -1 : 1));
-      else this.play(this.actions.aim ? 'aim' : 'idle', 0.25);
-    }
-    this.mixer.update(s.dt);
+  update(s: CharState & { reloadP?: number }) {
+    const dt = s.dt, k = (rate: number) => 1 - Math.exp(-dt * rate);
+    const T = this.tmpl;
+    // ---------------- locomotion state
+    const sp = s.onGround ? s.speed : this.moveW * s.speed;
+    const ang = Math.atan2(s.moveX, -s.moveZ);                        // 0 = forward, +π/2 = right
+    const moving = s.speed > 0.25 && s.onGround;
+    const backward = Math.abs(ang) > 1.92;
+    this.back += ((moving && backward ? 1 : 0) - this.back) * k(10);
+    let yawT = 0;
+    if (moving) { const a = backward ? (ang > 0 ? ang - Math.PI : ang + Math.PI) : ang; yawT = THREE.MathUtils.clamp(a, -1.3, 1.3); }
+    this.legYaw += (yawT - this.legYaw) * k(9);
+    this.moveW += ((moving ? THREE.MathUtils.clamp(s.speed / 0.9, 0, 1) : 0) - this.moveW) * k(12);
+    this.crouchW += (THREE.MathUtils.clamp(Math.max(s.crouch, s.planting), 0, 1) - this.crouchW) * k(14);
+    const runT = THREE.MathUtils.clamp((s.speed - 2.6) / 1.8, 0, 1);       // shift-walk (≈2.8 m/s) → walk, full speed → run
+    this.runW += (runT - this.runW) * k(8);
+    // stride matching: one shared phase, advanced by distance over the blended stride length
+    const cycWalk = T.gait.walk * (T.lower.walk?.duration || 1), cycRun = T.gait.run * (T.lower.run?.duration || 1), cycCrouch = T.gait.cwalk * (T.lower.cwalk?.duration || 1);
+    const cyc = THREE.MathUtils.lerp(THREE.MathUtils.lerp(cycWalk, cycRun, this.runW), cycCrouch, this.crouchW);
+    if (moving) this.phase = (this.phase + (backward ? -1 : 1) * s.speed * dt / Math.max(0.3, cyc) + 1) % 1;
+    // ---------------- air
+    const inAir = !s.onGround;
+    if (inAir && !this.wasAir && this.lo.jump) { this.lo.jump.reset(); this.lo.jump.play(); this.lo.jump.time = Math.min(0.25, this.lo.jump.getClip().duration * 0.2); }
+    this.wasAir = inAir;
+    this.airW += ((inAir ? 1 : 0) - this.airW) * k(inAir ? 14 : 9);
+    // ---------------- upper
+    const reloading = (s.reloadP ?? -1) >= 0 && (s.reloadP ?? -1) < 1;
+    this.reloadW += ((reloading ? 1 : 0) - this.reloadW) * k(10);
+    this.plantW += ((s.planting > 0 ? 1 : 0) - this.plantW) * k(8);
+    this.deathW = this.dead ? Math.min(1, this.deathW + dt / 0.12) : 0;
+    const live = 1 - this.deathW;
+    // ---------------- weights (each layer sums to 1)
+    const ground = 1 - this.airW, mv = this.moveW, cr = this.crouchW;
+    const W = (a: THREE.AnimationAction | undefined, w: number) => { if (a) a.setEffectiveWeight(Math.max(0, w) * live); };
+    W(this.lo.idle, ground * (1 - mv) * (1 - cr)); W(this.lo.cidle, ground * (1 - mv) * cr);
+    W(this.lo.walk, ground * mv * (1 - cr) * (1 - this.runW)); W(this.lo.run, ground * mv * (1 - cr) * this.runW);
+    W(this.lo.cwalk, ground * mv * cr); W(this.lo.jump, this.airW);
+    for (const kk of ['walk', 'run', 'cwalk'] as ClipKey[]) { const a = this.lo[kk]; if (a) a.time = this.phase * a.getClip().duration; }
+    const rl = this.reloadW * (1 - this.plantW), pl = this.plantW;
+    W(this.up.reload, rl); W(this.up.cidle, pl); W(this.up.aim, 1 - rl - pl);
+    if (this.up.reload && reloading) this.up.reload.time = THREE.MathUtils.clamp(s.reloadP!, 0, 0.999) * this.up.reload.getClip().duration;
+    const da = this.full[this.deathKey]; if (da) da.setEffectiveWeight(this.deathW);
+    this.mixer.update(dt);
     this.body.updateMatrixWorld(true);
-    if (this.weapon) this.weapon.visible = !this.dead && !((s.planting ?? 0) > 0);
+    if (this.weapon) this.weapon.visible = !this.dead && !(s.planting > 0);
     if (this.dead) return;
-    // lower body faces the movement direction, upper body keeps aiming forward
-    const hips = this.bones.get('Hips'), spine = this.bones.get('Spine'), sp1 = this.bones.get('Spine1'), sp2 = this.bones.get('Spine2');
-    let target = 0;
-    if (s.speed > 0.4 && s.onGround) { let a = Math.atan2(s.moveX, -s.moveZ); if (Math.abs(a) > 1.9) a = a > 0 ? a - Math.PI : a + Math.PI; target = THREE.MathUtils.clamp(a, -1.1, 1.1); }
-    this.legYaw += (target - this.legYaw) * Math.min(1, s.dt * 8);
-    const up = _v.set(0, 1, 0);
-    if (hips && Math.abs(this.legYaw) > 1e-3) { rotateWorld(hips, _q.setFromAxisAngle(up, -this.legYaw)); if (spine) rotateWorld(spine, _q.setFromAxisAngle(up, this.legYaw)); }
-    // aim pitch spread over the spine; recoil kick
-    this.kick = Math.max(0, this.kick - s.dt * 10); this.aimPitch += (s.pitch - this.aimPitch) * Math.min(1, s.dt * 15);
-    const right = _w.set(1, 0, 0).applyQuaternion(this.root.getWorldQuaternion(_q2));
-    const per = (this.aimPitch + this.kick * 0.06) / 3;
-    for (const b of [spine, sp1, sp2]) if (b) rotateWorld(b, _q.setFromAxisAngle(right, per));
+    // ---------------- procedural layer
+    const hips = this.bones.get('Hips');
+    // legs toward the movement direction (the aim solver turns the torso back)
+    if (hips && Math.abs(this.legYaw) > 1e-3) rotateWorld(hips, _q.setFromAxisAngle(_v.set(0, 1, 0), -this.legYaw * (1 - this.airW * 0.5)));
+    this.aimPitch += (s.pitch - this.aimPitch) * k(18);
+    if (s.firing > 0.8) this.kick = 1; else this.kick = Math.max(0, this.kick - dt * 9);
+    if (!SkinnedCharacter.dbg.noAim) this.solveAim(Math.max(rl, pl));
   }
-  private backwards(s: CharState) { return Math.atan2(s.moveX, -s.moveZ) > 1.9 || Math.atan2(s.moveX, -s.moveZ) < -1.9; }
+
+  /** Rotate the spine chain so the barrel points along the view direction (root yaw + aim pitch). */
+  private solveAim(chestMode = 0) {
+    const chain = ['Spine', 'Spine1', 'Spine2'].map(n => this.bones.get(n)).filter(Boolean) as THREE.Bone[]; if (!chain.length) return;
+    const rq = this.root.getWorldQuaternion(new THREE.Quaternion());
+    const pitch = (this.aimPitch + this.kick * 0.05) * (1 - chestMode * 0.7);
+    const want = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch).applyQuaternion(rq).normalize();
+    const fwd = new THREE.Vector3(), chest = new THREE.Vector3();
+    const L = this.bones.get('LeftArm'), R = this.bones.get('RightArm');
+    for (let it = 0; it < 2; it++) {
+      // chest facing from the shoulder line (used while the rifle is busy: reload / plant)
+      if (L && R) { chest.copy(R.getWorldPosition(_w)).sub(L.getWorldPosition(new THREE.Vector3())); chest.set(chest.z, 0, -chest.x).normalize(); }
+      if (this.weapon && chestMode < 0.999) { this.weapon.updateWorldMatrix(true, false); fwd.setFromMatrixColumn(this.weapon.matrixWorld, 2).negate().normalize(); fwd.lerp(chest, chestMode).normalize(); }
+      else fwd.copy(chest);
+      const full = new THREE.Quaternion().setFromUnitVectors(fwd, want);
+      const ang = 2 * Math.acos(THREE.MathUtils.clamp(full.w, -1, 1)); if (ang < 1e-3) break;
+      const lim = Math.min(1, 1.4 / ang);                               // never twist more than ~80° in one go
+      for (const b of chain) rotateWorld(b, new THREE.Quaternion().slerp(full, lim / chain.length));
+    }
+  }
   muzzleWorld(out: THREE.Vector3, muzzle: THREE.Vector3) {
     if (!this.weapon) return out.setFromMatrixPosition(this.root.matrixWorld).setY(out.y + 1.4);
     const obj = this.weapon.children[0] || this.weapon; return out.copy(muzzle).applyMatrix4(obj.matrixWorld);
   }
 }
-
 // ---------------------------------------------------------------- first person arms
 export type GripKind = 'rifle' | 'pistol' | 'knife' | 'c4' | 'nade';
 export interface ArmCfg { L: string[]; R: string[]; fingersL: string[][]; fingersR: string[][]; thumbL: string[]; thumbR: string[]; mixamo: boolean; curl: number }
@@ -260,7 +352,7 @@ interface Side { palmLen: number; upper: THREE.Bone; fore: THREE.Bone; hand: THR
 
 export class FPArms {
   group = new THREE.Group(); scene: THREE.Object3D; ok = false; curl = 1; debug: any = null;
-  shoulder = { L: new THREE.Vector3(-0.17, -0.30, 0.06), R: new THREE.Vector3(0.17, -0.30, 0.06) };
+  shoulder = { L: new THREE.Vector3(-0.2, -0.36, 0.04), R: new THREE.Vector3(0.2, -0.36, 0.04) };
   private sides: Record<'L' | 'R', Side> = {} as any; private bind = new Map<THREE.Bone, THREE.Quaternion>();
   private bindPos = new Map<THREE.Bone, THREE.Vector3>();
 
@@ -329,7 +421,7 @@ export class FPArms {
    * Targets (palm centres) and the weapon orientation are in the arms group's parent space (the view-model sway group).
    * grip: how the hands hold the item — rifle/pistol (right on the grip, left under the handguard), knife, c4, nade.
    */
-  solve(handR: THREE.Vector3, handL: THREE.Vector3, leftVisible: boolean, weaponQuat: THREE.Quaternion, grip: GripKind = 'rifle', press = 0) {
+  solve(handR: THREE.Vector3, handL: THREE.Vector3, leftVisible: boolean, weaponQuat: THREE.Quaternion, grip: GripKind = 'rifle', press = 0, magGrip = 0) {
     if (!this.ok) return;
     for (const [b, q] of this.bind) { b.quaternion.copy(q); b.position.copy(this.bindPos.get(b)!); }
     this.group.updateMatrixWorld(true);
@@ -348,17 +440,21 @@ export class FPArms {
       else if (grip === 'nade' && s === 'R') { fingerDir = V(0.55, 0.65, -0.35); palmDir = V(0.4, 0, -1); curl = 0.9; }
       else if (s === 'R') { fingerDir = V(0.9, -0.3, -0.12); palmDir = V(0, -0.15, -1); }
       else if (grip === 'pistol') { fingerDir = V(0.55, 0.15, 0.8); palmDir = V(0.15, 0.6, -0.8); curl = 0.85; }
-      else { fingerDir = V(0.65, 0.1, 0.7); palmDir = V(0, 1, -0.25); }
+      else { fingerDir = V(0.25, 0.05, 0.97); palmDir = V(0, 1, -0.05); curl = 0.9; }   // CS grip: palm under the handguard, fingers across and up its right side, thumb forward along the left
+      const ov = (FPArms as any).dbgOverride?.[s]; if (ov) { fingerDir = V(...(ov.f as [number, number, number])); palmDir = V(...(ov.p as [number, number, number])); curl = ov.curl; }
+      // reload: the support hand wraps the magazine from its left side (palm toward the mag, knuckles forward-up)
+      if (s === 'L' && magGrip > 0) { fingerDir.lerp(V(0.8, 0.45, 0.15), magGrip).normalize(); palmDir.lerp(V(0.1, -0.1, 1), magGrip).normalize(); curl = THREE.MathUtils.lerp(curl, 0.8, magGrip); }
       // the IK drives the wrist: step back from the palm centre along the knuckles and off the palm surface
       const palmC = toWorld(s === 'R' ? handR : handL);
       // C4: keep the right palm beside the keypad so only the fingertips cover it and the display stays readable
       if (grip === 'c4' && s === 'R') palmC.addScaledVector(wr, 0.08).addScaledVector(wf, 0.03).addScaledVector(wu, 0.025);
+      if (s === 'L' && (grip === 'rifle') && magGrip < 0.5) palmC.addScaledVector(wr, -0.012).addScaledVector(wu, -0.014);
       const target = palmC.addScaledVector(fingerDir, -S.palmLen * 0.55).addScaledVector(palmDir, -0.018);
       // pin the shoulder joint (the cut arm meshes are weighted to the arm chain only)
       const shW = this.group.localToWorld(this.shoulder[s].clone()); S.upper.position.copy(S.upper.parent!.worldToLocal(shW)); S.upper.updateMatrixWorld(true);
       const sh = S.upper.getWorldPosition(new THREE.Vector3()); const sgn = s === 'R' ? 1 : -1;
       const camQ = parent.getWorldQuaternion(new THREE.Quaternion());
-      const pole = new THREE.Vector3(sgn * 0.8, -0.7, 0.1).applyQuaternion(camQ).normalize();
+      const pole = (s === 'R' ? new THREE.Vector3(0.75, -0.8, 0) : new THREE.Vector3(-0.55, -1, 0)).applyQuaternion(camQ).normalize(); void sgn;
       const elbow = solveIK(sh, target, S.l1, S.l2, pole, new THREE.Vector3());
       aimBone(S.upper, S.fore.getWorldPosition(new THREE.Vector3()), elbow);
       aimBone(S.fore, S.hand.getWorldPosition(new THREE.Vector3()), target);

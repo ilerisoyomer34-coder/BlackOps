@@ -25,16 +25,17 @@ const clear = () => { for (const o of objs) o.removeFromParent(); objs = []; };
     const st = { speed: 0, moveX: 0, moveZ: -1, crouch: 0, pitch: 0, onGround: true, dt: 1 / 30, firing: 0, reload: 0, planting: 0, ...s.state };
     if ((s as any).clip) { (c as any).current = (s as any).clip; c.mixer.stopAllAction(); const a = (c as any).actions[(s as any).clip]; a.reset().play(); }
     for (let t = 0; t < s.t; t += 1 / 30) { if ((s as any).clip) { c.mixer.update(1 / 30); c.body.updateMatrixWorld(true); } else c.update(st); }
+    if (c.weapon) { c.weapon.updateWorldMatrix(true, false); const f = new THREE.Vector3().setFromMatrixColumn(c.weapon.matrixWorld, 2).negate().normalize(); const want = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(1, 0, 0), st.pitch || 0).applyQuaternion(c.root.quaternion); (window as any).aimErr = ((window as any).aimErr || []).concat([+(f.angleTo(want) * 57.3).toFixed(1)]); }
   }
   cam.position.set(camSpec?.x ?? 0, camSpec?.y ?? 1.2, camSpec?.z ?? 9); cam.lookAt(camSpec?.tx ?? 0, camSpec?.ty ?? 0.9, 0);
-  r.render(scene, cam); return r.domElement.toDataURL('image/jpeg', 0.85);
+  r.render(scene, cam); console.log('[aimErr] ' + JSON.stringify((window as any).aimErr)); (window as any).aimErr = []; return r.domElement.toDataURL('image/jpeg', 0.85);
 };
 (window as any).arms = (kind: 'armsCT' | 'armsT', hr: number[], hl: number[], left = true, look?: number[]) => {
   clear(); const vcam = new THREE.PerspectiveCamera(look ? 22 : 60, W / H, 0.01, 10); const vs = new THREE.Scene(); vs.background = new THREE.Color(0x8a9aa8);
   vs.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.8)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(1, 2, 1); vs.add(d);
   const sway = new THREE.Group(); vcam.add(sway); vs.add(vcam);
   const a = new FPArms(kind); sway.add(a.group);
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 0.7), new THREE.MeshStandardMaterial({ color: 0x222222 })); gun.position.set(hr[0], hr[1] + 0.03, hr[2] - 0.2); sway.add(gun);
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.7), new THREE.MeshStandardMaterial({ color: 0x555555 })); gun.position.set(hr[0], hr[1] + 0.005, hr[2] - 0.25); sway.add(gun);
   vs.updateMatrixWorld(true);
   a.debug = {}; a.solve(new THREE.Vector3(...hr), new THREE.Vector3(...hl), left, new THREE.Quaternion());
   let rc = vcam; if (look) { rc = new THREE.PerspectiveCamera(24, W / H, 0.01, 10); rc.position.set(look[0], look[1], look[2]); rc.lookAt(new THREE.Vector3(...hl)); vs.add(rc); }
@@ -43,6 +44,8 @@ const clear = () => { for (const o of objs) o.removeFromParent(); objs = []; };
   const dbg = S.R ? { R: { sh: loc(S.R.upper), el: loc(S.R.fore), hand: loc(S.R.hand), l1: S.R.l1, l2: S.R.l2 }, L: { sh: loc(S.L.upper), el: loc(S.L.fore), hand: loc(S.L.hand) } } : null;
   return { img: r.domElement.toDataURL('image/jpeg', 0.85), ok: a.ok, dbg: { ...dbg, d: a.debug } };
 };
+(window as any).dbg = SkinnedCharacter.dbg;
+(window as any).setOverride = (o: any) => { (FPArms as any).dbgOverride = o; };
 (window as any).ready = true;
 (window as any).probe = (id: string, clip: string) => {
   const t = charLib.templates[id]; const c = new SkinnedCharacter(id); scene.add(c.root); c.root.updateMatrixWorld(true);

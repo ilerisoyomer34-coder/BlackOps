@@ -442,6 +442,7 @@ export class Game {
     dmg = Math.round(dmg); if (dmg <= 0) return;
     if (att && att !== v) { v.dmgFrom.set(att.id, (v.dmgFrom.get(att.id) || 0) + Math.min(dmg, v.hp)); att.stats.damage += Math.min(dmg, v.hp); v.lastDamagedBy = att.id; }
     v.hp -= dmg; v.lastHurt = this.time;
+    if (!fall && v.onGround && def && def.category !== 'grenade') v.velMod = Math.min(v.velMod, def.category === 'sniper' ? 0.35 : PHYS.tagMin);   // tagging
     if (v.isBot && v.brain && att && att !== v) v.brain.hurtBy = { agent: att, t: this.time };
     const headHelmet = group === 'head' && v.helmet && armored;
     if (v === this.player) bus.emit('hurt', { dmg, from: att ? att.pos.clone() : null, flinch: Math.min(1, dmg / 40) });
@@ -748,7 +749,7 @@ export class Game {
       const sy = Math.sin(a.yaw), cy = Math.cos(a.yaw);
       const lx = a.vel.x * cy - a.vel.z * sy, lz = a.vel.x * sy + a.vel.z * cy;
       const w = a.current();
-      m.update({ speed: a.speed2D(), moveX: lx, moveZ: lz, crouch: a.duck, pitch: a.pitch, onGround: a.onGround, dt, firing: Math.max(0, 1 - (this.time - a.lastShot) / 0.08), reload: a.reloadUntil ? Math.sin(clamp((this.time - a.reloadStart) / (w?.def.reload || 1), 0, 1) * Math.PI) : 0, planting: a.plantT > 0 || a.defuseT > 0 ? 1 : 0 });
+      m.update({ speed: a.speed2D(), moveX: lx, moveZ: lz, crouch: a.duck, pitch: a.pitch, onGround: a.onGround, dt, firing: Math.max(0, 1 - (this.time - a.lastShot) / 0.08), reload: a.reloadUntil ? Math.sin(clamp((this.time - a.reloadStart) / (w?.def.reload || 1), 0, 1) * Math.PI) : 0, reloadP: a.reloadUntil ? clamp((this.time - a.reloadStart) / (w?.def.reload || 1), 0, 1) : -1, planting: a.plantT > 0 || a.defuseT > 0 ? 1 : 0 } as any);
     }
     for (const p of this.pickups) { /* idle */ void p; }
   }

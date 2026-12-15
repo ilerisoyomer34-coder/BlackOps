@@ -23,8 +23,19 @@ Tüm tuşlar Ayarlar → Tuşlar'dan değiştirilebilir.
 
 ## İçerik
 
-- **Askerler:** her takımda bir gerçekçi S.W.A.T. operatörü. CT tarafında siyah klasik S.W.A.T., T tarafında multicam remaster kullanılıyor. Modeller Mateusz Woliński'nin çalışması (CC BY 4.0). 14 animasyon klibi (bekleme, yürüme, koşma, çömelme, zıplama, şarjör, ateş, ölüm) dünya uzayında yeniden hedeflendi (retarget). Gövde hareket yönüne döner, üst gövde nişan açısını takip eder, silah sağ ele bağlıdır.
-- **Birinci şahıs kollar:** her takım kendi askerinin eldivenli kollarını görür. Kollar aynı modelden kemik ağırlıklarına göre kesildi ve Blender'da iki seviye yumuşatıldı. İki kemikli IK ve parmak kavrama kullanılıyor; tüfek, tabanca, bıçak, bomba ve el bombası için ayrı tutuşlar var.
+- **CS2 hareket fiziği:**
+  - CS2 değerleri: ivme 5.5, havada ivme 12, sürtünme 5.2, durma hızı 80, yerçekimi 800, zıplama 301.99 birim/sn.
+  - Silaha göre en yüksek hız: bıçak 250, AK 215, M4 225, AWP 200 (dürbünlü 100). Shift ile 0,52 kat, çömelince 0,34 kat.
+  - Zıplama ve iniş dayanıklılığı (stamina): art arda zıplamak yavaşlatır, yorgun zıplayış daha alçak olur.
+  - Vurulunca yavaşlama (tagging): hız yarıya düşer, saniyede %40 toparlanır.
+  - Çömelme tekrarı cezası.
+  - Hızın %34'ünün altında tam isabet; counter-strafe ile yaklaşık 80 ms'de durulur.
+- **Askerler:** her takımda bir gerçekçi S.W.A.T. operatörü. CT tarafında siyah klasik S.W.A.T., T tarafında multicam remaster kullanılıyor. Modeller Mateusz Woliński'nin çalışması (CC BY 4.0). 14 animasyon klibi dünya uzayında yeniden hedeflendi (retarget). Animasyon katmanlıdır:
+  - **Alt gövde:** bekleme, yürüme, koşma ve çömelerek yürüme kendi aralarında karışır; adım hızı gerçek hıza kilitli olduğu için ayak kaymaz. Yan adımda kalça dönülen yöne çevrilir, geri giderken adım tersine oynar, zıplama üstte karışır.
+  - **Üst gövde:** tüfek duruşu, silahın süresine göre ayarlanmış şarjör değiştirme ve bomba kurma.
+  - **Nişan çözücü:** omurgayı döndürerek namluyu oyuncunun tam baktığı yöne ve açıya çevirir.
+  - **Ölüm:** tüm vücut animasyonu.
+- **Birinci şahıs kollar:** her takım kendi askerinin eldivenli kollarını görür. Kollar aynı modelden kemik ağırlıklarına göre kesildi ve Blender'da iki seviye yumuşatıldı. İki kemikli IK ve parmak kavrama kullanılıyor. CS tutuşunda sol el el kundağının altındadır: başparmak solda ileri uzanır, parmaklar sağ yanı sarar. Şarjör değiştirirken sol el şarjörü kavrar. Silah sallanması CS2 tarzıdır: yürüyüşe bağlı bob, koşarken silah alçalır, yana kaçarken eğilir, zıplamada dikey gecikme olur.
 - **Doku kalitesi:** Ayarlar → Görüntü → *Asker doku kalitesi*. Seçenekler: Ultra 4K (orijinal, yaklaşık 1,5 GB VRAM), Yüksek 2K (yaklaşık 0,8 GB) ve Orta 1K (yaklaşık 0,2 GB). Varsayılan seçim bellekten otomatik belirlenir. Ekran kartının belleği biterse oyun bir alt seviyeye geçip sayfayı yeniden yükler.
 - **Silahlar:** AK-47, M4A4, AWP, SSG 08, MP9, USP-S, Glock (yer tutucu), karambit, HE/flaş/sis bombaları ve C4. Çekme, şarjör değiştirme, inceleme ve bomba kurma animasyonları Blender'da hazırlandı.
 - **Haritalar (12):** Sandline, Citadel, Bell Quarter, Reactor, Canalworks, Relic, Sun Temple, Highrise, Rail Depot, Cold Office (rehine), Foundry (arena), Proving Yard (eğitim).
@@ -35,7 +46,7 @@ Tüm tuşlar Ayarlar → Tuşlar'dan değiştirilebilir.
 
 ```bash
 npm install
-node build.mjs          # game.js'i kök klasöre derler (esbuild); index.html + assets/ hazır
+node build.mjs          # dist/ klasörüne derler (esbuild) ve varlıkları kopyalar
 npx tsc --noEmit -p .   # tip kontrolü
 ```
 
@@ -47,7 +58,7 @@ npx tsc --noEmit -p .   # tip kontrolü
 | `src/game` | ajan fiziği (64 Hz, Source tarzı hareket), oyun kuralları, bot yapay zekâsı |
 | `src/render` | varlık yükleme, iskeletli askerler ve FP kollar (`skinned.ts`), silah görünümü, efektler |
 | `src/ui` | menüler, HUD, satın alma, skor tablosu, ayarlar |
-| `tools/` | model işleme hattı (gltf-transform, Blender, paketleme) ve QA betikleri |
-| `assets` | oyunun yüklediği hazır modeller ve 4K/2K/1K dokular |
+| `tools/` | model işleme hattı (gltf-transform, Blender, paketleme) |
+| `public/assets` | oyunun yüklediği hazır modeller ve 4K/2K/1K dokular |
 
 Model işleme hattı ve kaynakları `ASSET_MANIFEST.md`, lisanslar `THIRD_PARTY_LICENSES.md`, test sonuçları `TEST_REPORT.md` dosyasında.

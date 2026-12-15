@@ -278,7 +278,7 @@ function frame(t: number) {
     p.eye(_eye); const sd = g.world.sunDir; lightLevel += ((g.world.los(_eye.x, _eye.y, _eye.z, _eye.x + sd.x * 60, _eye.y + sd.y * 60, _eye.z + sd.z * 60, g.time, false) ? 1 : 0.3) - lightLevel) * Math.min(1, dt * 4);
   }
   vm.camera.quaternion.copy(camera.quaternion);
-  vm.update(dt, { speed: p.speed2D(), onGround: p.onGround, crouch: p.duck, mdx, mdy, walk: input.key('walk'), vmFov: settings.vmFov, aspect: camera.aspect, sunDir: g.world.sunDir, light: lightLevel });
+  vm.update(dt, { speed: p.speed2D(), onGround: p.onGround, crouch: p.duck, mdx, mdy, walk: input.key('walk'), vmFov: settings.vmFov, aspect: camera.aspect, sunDir: g.world.sunDir, light: lightLevel, strafe: p.vel.x * Math.cos(p.yaw) - p.vel.z * Math.sin(p.yaw), vy: p.vel.y });
   fx.update(dt, g.time);
   // spread for dynamic crosshair
   const spread = w && w.def.inacc ? Math.min(30, (p.fireInacc + (p.onGround ? 0 : 20) + p.speed2D() * 1.5) * 0.4) : 0;
