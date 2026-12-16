@@ -25,7 +25,9 @@ export function initPWA() {
   // never in the middle of a match), so an update shows up at once instead of on the following visit.
   const hadController = !!navigator.serviceWorker.controller, t0 = performance.now(); let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && performance.now() - t0 < 30000) { reloaded = true; location.reload(); } });
-  addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update().catch(() => { })).catch(() => { /* blocked (e.g. sandboxed preview) */ }); });
+  const register = () => { navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update().catch(() => { })).catch(() => { /* blocked (e.g. sandboxed preview) */ }); };
+  // game.js is imported by the page's loader, often after the load event has already fired
+  if (document.readyState === 'complete') register(); else addEventListener('load', register);
 }
 
 /** After boot: hand the worker every model / texture this first visit already downloaded, so the next start works offline. */

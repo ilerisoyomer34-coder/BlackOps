@@ -3,10 +3,10 @@
 //    (cache: 'no-cache'), cache only as offline fallback → a new build arrives on the next start
 //  - assets (models, textures): cache first in a cache named after the asset hash → downloaded once per asset version
 //  - fonts: stale-while-revalidate
-const VERSION = '37510248e8', ASSET_V = 'd6835e3320';
+const VERSION = '8802a260bd', ASSET_V = 'd6835e3320';
 const SHELL = `ts-shell-${VERSION}`, ASSETS = `ts-assets-${ASSET_V}`, FONTS = 'ts-fonts-v1';
 // 'black-ops-v1': cache of the earlier game that was published at the same GitHub Pages address
-const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
+const CORE = ['./', 'index.html', 'version.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).catch(() => { }).then(() => self.skipWaiting()));
@@ -32,7 +32,9 @@ async function cacheFirst(req, name) {
 }
 async function networkFirst(req, name) {
   const c = await caches.open(name);
-  try { const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }); if (res.ok) c.put(req, res.clone()); return res; }
+  // version.json is asked for with a changing ?t= on every start: keep one entry for it, not one per start
+  const key = new URL(req.url).pathname.endsWith('/version.json') ? new URL('version.json', self.registration.scope).href : req;
+  try { const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }); if (res.ok) c.put(key, res.clone()); return res; }
   catch (err) { const hit = await c.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await c.match('index.html') : null); if (hit) return hit; throw err; }
 }
 async function staleWhileRevalidate(req, name) {
