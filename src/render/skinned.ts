@@ -541,6 +541,15 @@ export class SkinnedCharacter implements CharModelLike {
 export type GripKind = 'rifle' | 'pistol' | 'knife' | 'c4' | 'nade';
 /** Exact hand placement (world space): palm centre, knuckle direction, palm normal, finger curl, index on the trigger. */
 export interface HandSpec { palm: THREE.Vector3; finger: THREE.Vector3; normal: THREE.Vector3; curl: number; trigger?: boolean }
+/** The SWAT CT model's sleeve (texture × 0.33 colour factor) and glove textures are close to black, so in first person
+ *  they read as flat black shapes. Lift them once (materials are shared by every FP arms instance, not the 3rd-person body):
+ *  the fabric and glove detail becomes visible while they stay dark tactical colours. */
+function liftFPArmsCT(m: any) {
+  if (m.userData.fpLift) return; m.userData.fpLift = true;
+  if (/uniform/i.test(m.name)) m.color.setScalar(1.0);          // was 0.33: dark grey fabric with visible folds
+  else if (/glove/i.test(m.name)) m.color.setScalar(2.4);       // texture mean ~34/255 → ~70/255
+  m.needsUpdate = true;
+}
 export interface ArmCfg { L: string[]; R: string[]; fingersL: string[][]; fingersR: string[][]; thumbL: string[]; thumbR: string[]; mixamo: boolean; curl: number }
 const fingerSet = (side: 'Left' | 'Right') => ['Index', 'Middle', 'Ring', 'Pinky'].map(f => [1, 2, 3].map(i => `${side}Hand${f}${i}`));
 export const MIXAMO_ARMS: ArmCfg = {
@@ -559,7 +568,7 @@ export class FPArms {
   constructor(kind: 'armsCT' | 'armsT') {
     const src = charLib.arms[kind]; if (!src) { this.scene = new THREE.Group(); return; }
     this.scene = SkeletonUtils.clone(src.root); const cfg = src.cfg; this.curl = cfg.curl;
-    this.scene.traverse((o: any) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) m.side = THREE.DoubleSide; } });
+    this.scene.traverse((o: any) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { m.side = THREE.DoubleSide; if (kind === 'armsCT') liftFPArmsCT(m); } } });
     const B = bonesByBase(this.scene); const get = (n: string) => B.get(n);
     // orientation + scale so that shoulders sit just below/behind the camera
     const holder = new THREE.Group(); holder.add(this.scene); this.group.add(holder); holder.updateMatrixWorld(true);

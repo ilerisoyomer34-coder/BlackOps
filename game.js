@@ -29767,6 +29767,13 @@ var _SkinnedCharacter = class _SkinnedCharacter {
 };
 __publicField(_SkinnedCharacter, "dbg", { noAim: false });
 var SkinnedCharacter = _SkinnedCharacter;
+function liftFPArmsCT(m) {
+  if (m.userData.fpLift) return;
+  m.userData.fpLift = true;
+  if (/uniform/i.test(m.name)) m.color.setScalar(1);
+  else if (/glove/i.test(m.name)) m.color.setScalar(2.4);
+  m.needsUpdate = true;
+}
 var fingerSet = (side) => ["Index", "Middle", "Ring", "Pinky"].map((f) => [1, 2, 3].map((i) => `${side}Hand${f}${i}`));
 var MIXAMO_ARMS = {
   L: ["LeftArm", "LeftForeArm", "LeftHand"],
@@ -29803,7 +29810,10 @@ var FPArms = class _FPArms {
         o.frustumCulled = false;
         o.castShadow = false;
         const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) m.side = DoubleSide;
+        for (const m of ms) {
+          m.side = DoubleSide;
+          if (kind === "armsCT") liftFPArmsCT(m);
+        }
       }
     });
     const B = bonesByBase(this.scene);

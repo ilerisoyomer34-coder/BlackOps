@@ -80,7 +80,7 @@ select{font:15px Barlow,system-ui,sans-serif;background:#1a1f28;color:var(--ink)
 </style>
 <div id="menu" class="screen">
   <nav>
-    <div class="logo">TACTICAL <b>STRIKE</b><small>Rekabetçi taktik FPS • Sürüm 16.12.2026 · 976796</small></div>
+    <div class="logo">TACTICAL <b>STRIKE</b><small>Rekabetçi taktik FPS • Sürüm 16.12.2026 · e94911</small></div>
     <button data-go="play" class="sel">Oyna</button>
     <button data-go="play" data-mode="competitive">Rekabetçi</button>
     <button data-go="play" data-mode="casual">Sıradan</button>
@@ -291,7 +291,7 @@ body.touch #buy p.sub{display:none}
 // version.json is never cached; if it names another build, the fresh page is fetched and written over this one,
 // then game.js?v=<build> is loaded (a new address for every build, so no cache can hand out older code).
 (function () {
-  var BAKED = '9767964a0b';
+  var BAKED = 'e949112e6d';
   function boot(v) { import('./game.js?v=' + v).catch(function (e) { var t = document.getElementById('loadText'); if (t) t.textContent = 'Yükleme hatası: ' + (e && e.message || e); }); }
   function fresh(v) {
     if (v === BAKED || window.__tsFresh) return boot(v);
