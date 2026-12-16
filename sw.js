@@ -3,7 +3,7 @@
 //    (cache: 'no-cache'), cache only as offline fallback → a new build arrives on the next start
 //  - assets (models, textures): cache first in a cache named after the asset hash → downloaded once per asset version
 //  - fonts: stale-while-revalidate
-const VERSION = '8802a260bd', ASSET_V = 'd6835e3320';
+const VERSION = '398a51283e', ASSET_V = 'dbed061922';
 const SHELL = `ts-shell-${VERSION}`, ASSETS = `ts-assets-${ASSET_V}`, FONTS = 'ts-fonts-v1';
 // 'black-ops-v1': cache of the earlier game that was published at the same GitHub Pages address
 const CORE = ['./', 'index.html', 'version.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];

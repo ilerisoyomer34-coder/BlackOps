@@ -43,7 +43,7 @@ Oyun, *Asker doku kalitesi* ayarına göre `tex/<seviye>/` klasörünü seçer. 
 
 ## Silahlar — `public/assets/models/`
 
-`vm_<id>.json` ve `vm_<id>_<n>.webp` dosyaları: ak47, m4a4, awp, ssg08, mp9, usps, karambit, c4. Blender rigleri şu parçaları içerir: `W` kök, `BODY`, `MAG`, `MUZZLE`, `IK_L`, `IK_R`. NLA klipleri: draw, reload, fire, inspect, plant.
+`vm_<id>.json` ve `vm_<id>_<n>.webp` dosyaları: ak47, m4a4, awp, ssg08, mp9, usps, karambit, c4. Dokuların küçültülmüş kopyaları `2k/` (en fazla 1024 px) ve `1k/` (en fazla 512 px) klasörlerindedir (`tools/tier_old.py`); telefonlar 1k kullanır. Blender rigleri şu parçaları içerir: `W` kök, `BODY`, `MAG`, `MUZZLE`, `IK_L`, `IK_R`. NLA klipleri: draw, reload, fire, inspect, plant.
 
 Sketchfab silah paketi (19 model): glock, p250, fiveseven, tec9, deagle, mac10, mp7, ump45, p90, galil, famas, m4a1s, aug, nova, xm1014, m249, he, flash, smoke.
 
@@ -55,3 +55,7 @@ Sketchfab silah paketi (19 model): glock, p250, fiveseven, tec9, deagle, mac10, 
 ## Prosedürel varlıklar
 
 Harita geometrisi, duvar ve zemin dokuları (normal haritalı), gökyüzü, efektler ve tüm sesler (Web Audio) kod içinde üretilir. Bu varlıkların harici dosyası yoktur.
+
+## Satın alma menüsü görselleri — `assets/thumbs/<id>.webp`
+
+Bir kez üretilir (`node tools/thumbs.mjs <index.html adresi> public/assets/thumbs`, ardından `python3 tools/thumbs_webp.py public/assets/thumbs`). Oyun bunları dosyadan okur; telefonda ikinci bir WebGL bağlamı açılmaz.

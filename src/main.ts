@@ -65,13 +65,25 @@ async function boot() {
   ui.loading(0.02, 'Modeller indiriliyor…');
   assets.texTier = settings.texQuality || '2k';
   // GPU ran out of memory (4K set on a small card): drop one texture tier and reload once
-  renderer.domElement.addEventListener('webglcontextlost', () => {
+  // Already on the lowest tier (phones): never leave a black screen. Wait a moment for the browser to give the context
+  // back (three.js re-uploads everything then); otherwise say what happened and restart the page.
+  let lostTimer = 0; let lostNote: HTMLDivElement | null = null;
+  renderer.domElement.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
     const next = settings.texQuality === '4k' ? '2k' : '1k';
-    if (settings.texQuality !== next) { settings.texQuality = next; saveSettings(settings); setTimeout(() => location.reload(), 300); }
+    if (settings.texQuality !== next) { settings.texQuality = next; saveSettings(settings); setTimeout(() => location.reload(), 300); return; }
+    if (!lostNote) {
+      lostNote = document.createElement('div');
+      lostNote.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(8,10,14,.92);color:#e9edf3;font:600 18px Barlow,system-ui,sans-serif;text-align:center;padding:24px';
+      lostNote.textContent = 'Cihazın grafik belleği doldu. Oyun birkaç saniye içinde yeniden başlatılıyor…';
+      document.body.appendChild(lostNote);
+    }
+    clearTimeout(lostTimer); lostTimer = window.setTimeout(() => location.reload(), 4000);
   });
+  renderer.domElement.addEventListener('webglcontextrestored', () => { clearTimeout(lostTimer); lostNote?.remove(); lostNote = null; });
   await assets.load(renderer, (f, t) => ui.loading(0.05 + f * 0.7, `Modeller indiriliyor… ${t}`));
   ui.loading(0.78, 'Önizlemeler hazırlanıyor…'); await frameWait();
-  assets.makeThumbs();
+  if (/[?&]makethumbs\b/.test(location.search)) { assets.makeThumbs(); (window as any).__thumbs = assets.thumbs; } else assets.useStaticThumbs();
   sprites = spriteTextures(); fx = new Effects(sprites); vm = new ViewModel(assets, sprites.flash); resize();
   ui.loading(0.85, 'Harita kartları çiziliyor…'); await frameWait();
   for (const m of MAPS) ui.mapThumbs[m.id] = mapThumb(m);
