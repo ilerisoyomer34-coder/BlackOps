@@ -21,7 +21,11 @@ export function initPWA() {
   // only where a worker is allowed (https / localhost, not inside sandboxed frames)
   const ok = 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
   if (!ok) return;
-  addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => { /* blocked (e.g. sandboxed preview) */ }); });
+  // A page started by an older worker reloads once when the new build's worker takes over (only right after start,
+  // never in the middle of a match), so an update shows up at once instead of on the following visit.
+  const hadController = !!navigator.serviceWorker.controller, t0 = performance.now(); let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && performance.now() - t0 < 30000) { reloaded = true; location.reload(); } });
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' }).then(r => r.update().catch(() => { })).catch(() => { /* blocked (e.g. sandboxed preview) */ }); });
 }
 
 /** After boot: hand the worker every model / texture this first visit already downloaded, so the next start works offline. */

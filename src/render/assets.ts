@@ -45,7 +45,11 @@ export class Assets {
   async load(renderer: THREE.WebGLRenderer, onProgress: (f: number, label: string) => void) {
     const pm = new THREE.PMREMGenerator(renderer);
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
-    const loader = new GLTFLoader();
+    // every asset URL carries the asset hash, so a new build never meets an older copy in a browser cache
+    const V = typeof __ASSET_V__ === 'string' ? __ASSET_V__ : '';
+    const ver = (u: string) => (!V || /^(data|blob):/.test(u) || !u.includes('assets/')) ? u : u + (u.includes('?') ? '&' : '?') + 'v=' + V;
+    const manager = new THREE.LoadingManager(); manager.setURLModifier(ver);
+    const loader = new GLTFLoader(manager);
     const files: Record<string, string> = { ...MODEL_FILES }; for (const [k, v] of Object.entries(CHAR_FILES)) files['char:' + k] = v;
     for (const id of TIERED_WEAPONS) files[id] = `assets/models/${this.texTier}/vm_${id}.json`;
     const ids = Object.keys(files); const total: Record<string, number> = {}; const got: Record<string, number> = {};
@@ -53,7 +57,7 @@ export class Assets {
     const report = () => { let a = 0, b = 0; for (const k of ids) { a += got[k] || 0; b += total[k] || 400000; } onProgress(Math.min(1, a / b), `${(a / 1048576).toFixed(1)} / ${(b / 1048576).toFixed(1)} MB`); };
     await Promise.all(ids.map(async id => {
       try {
-        const res = await fetch(files[id]);
+        const res = await fetch(ver(files[id]));
         if (!res.ok) throw new Error(res.status + '');
         total[id] = +(res.headers.get('content-length') || 0) || 500000;
         const reader = res.body!.getReader(); const chunks: Uint8Array[] = []; got[id] = 0;

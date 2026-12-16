@@ -1,20 +1,22 @@
 // Tactical Strike service worker — offline play after the first load.
-//  - app shell (page, game code, manifest, icons): network first, cache fallback → updates arrive at once
-//  - assets (models, textures): cache first → loaded once, then from the phone's storage
+//  - app shell (page, game code, manifest, icons): network first, always revalidated with the server
+//    (cache: 'no-cache'), cache only as offline fallback → a new build arrives on the next start
+//  - assets (models, textures): cache first in a cache named after the asset hash → downloaded once per asset version
 //  - fonts: stale-while-revalidate
-const VERSION = '__BUILD__';
-const SHELL = `ts-shell-${VERSION}`, ASSETS = 'ts-assets-v1', FONTS = 'ts-fonts-v1';
-const CORE = ['./', 'index.html', 'game.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
+const VERSION = '__BUILD__', ASSET_V = '__ASSETS__';
+const SHELL = `ts-shell-${VERSION}`, ASSETS = `ts-assets-${ASSET_V}`, FONTS = 'ts-fonts-v1';
+// 'black-ops-v1': cache of the earlier game that was published at the same GitHub Pages address
+const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).catch(() => { }).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('ts-shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => (k.startsWith('ts-shell-') && k !== SHELL) || (k.startsWith('ts-assets-') && k !== ASSETS) || k === 'black-ops-v1').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('message', e => {
   if (e.data?.type !== 'cache' || !Array.isArray(e.data.urls)) return;
-  e.waitUntil(caches.open(ASSETS).then(async c => { for (const u of e.data.urls) { if (await c.match(u, { ignoreSearch: true })) continue; try { const r = await fetch(u); if (r.ok) await c.put(u, r); } catch { /* offline */ } } }));
+  e.waitUntil(caches.open(ASSETS).then(async c => { for (const u of e.data.urls) { if (await c.match(u, { ignoreSearch: true })) continue; try { const r = await fetch(u, { cache: 'no-cache' }); if (r.ok) await c.put(u, r); } catch { /* offline */ } } }));
 });
 self.addEventListener('fetch', e => {
   const req = e.request; if (req.method !== 'GET') return;
@@ -26,11 +28,11 @@ self.addEventListener('fetch', e => {
 });
 async function cacheFirst(req, name) {
   const c = await caches.open(name); const hit = await c.match(req, { ignoreSearch: true }); if (hit) return hit;
-  const res = await fetch(req); if (res.ok) c.put(req, res.clone()); return res;
+  const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }); if (res.ok) c.put(req, res.clone()); return res;
 }
 async function networkFirst(req, name) {
   const c = await caches.open(name);
-  try { const res = await fetch(req); if (res.ok) c.put(req, res.clone()); return res; }
+  try { const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }); if (res.ok) c.put(req, res.clone()); return res; }
   catch (err) { const hit = await c.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await c.match('index.html') : null); if (hit) return hit; throw err; }
 }
 async function staleWhileRevalidate(req, name) {

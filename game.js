@@ -24469,8 +24469,17 @@ function initPWA() {
   });
   const ok = "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1");
   if (!ok) return;
+  const hadController = !!navigator.serviceWorker.controller, t0 = performance.now();
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded && performance.now() - t0 < 3e4) {
+      reloaded = true;
+      location.reload();
+    }
+  });
   addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {
+    navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" }).then((r) => r.update().catch(() => {
+    })).catch(() => {
     });
   });
 }
@@ -30031,7 +30040,11 @@ var Assets = class {
     const pm = new PMREMGenerator(renderer2);
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
-    const loader = new GLTFLoader();
+    const V = true ? "d6835e3320" : "";
+    const ver = (u) => !V || /^(data|blob):/.test(u) || !u.includes("assets/") ? u : u + (u.includes("?") ? "&" : "?") + "v=" + V;
+    const manager = new LoadingManager();
+    manager.setURLModifier(ver);
+    const loader = new GLTFLoader(manager);
     const files = { ...MODEL_FILES };
     for (const [k, v] of Object.entries(CHAR_FILES)) files["char:" + k] = v;
     for (const id of TIERED_WEAPONS) files[id] = `assets/models/${this.texTier}/vm_${id}.json`;
@@ -30049,7 +30062,7 @@ var Assets = class {
     };
     await Promise.all(ids.map(async (id) => {
       try {
-        const res = await fetch(files[id]);
+        const res = await fetch(ver(files[id]));
         if (!res.ok) throw new Error(res.status + "");
         total[id] = +(res.headers.get("content-length") || 0) || 5e5;
         const reader = res.body.getReader();
