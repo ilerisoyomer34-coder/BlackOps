@@ -2,9 +2,10 @@ import * as esbuild from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-fs.rmSync('dist/assets/chars', { recursive: true, force: true }); fs.rmSync('dist/assets/models', { recursive: true, force: true });
+for (const d of ['chars', 'models', 'thumbs']) fs.rmSync(`dist/assets/${d}`, { recursive: true, force: true });
 fs.cpSync('public/assets/models', 'dist/assets/models', { recursive: true });
 fs.cpSync('public/assets/chars', 'dist/assets/chars', { recursive: true });
+fs.cpSync('public/assets/thumbs', 'dist/assets/thumbs', { recursive: true });
 // Asset version: content hash of every model / texture. Asset URLs carry ?v=<hash> and the service worker's
 // asset cache is named after it, so changed files are fetched again while unchanged builds keep the phone's copy.
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);

@@ -30013,6 +30013,8 @@ var MODEL_FILES = {
   karambit: "assets/models/vm_karambit.json",
   bomb: "assets/models/vm_c4.json"
 };
+var ASSET_V = true ? "dbed061922" : "";
+var ver = (u) => !ASSET_V || /^(data|blob):/.test(u) || !u.includes("assets/") ? u : u + (u.includes("?") ? "&" : "?") + "v=" + ASSET_V;
 var TIERED_WEAPONS = ["glock", "p250", "fiveseven", "tec9", "deagle", "mac10", "mp7", "ump45", "p90", "galil", "famas", "m4a1s", "aug", "nova", "xm1014", "m249", "he", "flash", "smoke"];
 for (const id of TIERED_WEAPONS) MODEL_FILES[id] = `assets/models/2k/vm_${id}.json`;
 var RIG_OF = { ak47: "ak47", m4a4: "m4a4", awp: "awp", usps: "usps", ssg08: "ssg08", mp9: "mp9", karambit: "knife", bomb: "c4" };
@@ -30042,8 +30044,6 @@ var Assets = class {
     const pm = new PMREMGenerator(renderer2);
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     pm.dispose();
-    const V = true ? "d6835e3320" : "";
-    const ver = (u) => !V || /^(data|blob):/.test(u) || !u.includes("assets/") ? u : u + (u.includes("?") ? "&" : "?") + "v=" + V;
     const manager = new LoadingManager();
     manager.setURLModifier(ver);
     const loader = new GLTFLoader(manager);
@@ -30084,7 +30084,8 @@ var Assets = class {
           o += c.length;
         }
         const isChar = id.startsWith("char:");
-        const gltf = await loader.parseAsync(buf.buffer, isChar ? `assets/chars/tex/${this.texTier}/` : "assets/models/");
+        const texBase = isChar ? `assets/chars/tex/${this.texTier}/` : this.texTier === "4k" || TIERED_WEAPONS.includes(id) ? "assets/models/" : `assets/models/${this.texTier}/`;
+        const gltf = await loader.parseAsync(buf.buffer, texBase);
         const ex = gltf.parser.json.asset?.extras || {};
         const credit = (kind) => {
           if (ex.author && !this.credits.some((c) => c.source && c.source === ex.source)) this.credits.push({ id, kind, title: ex.title || id, author: ex.author, license: ex.license || "-", source: ex.source || "" });
@@ -30332,6 +30333,11 @@ var Assets = class {
     return clone(info.template);
   }
   /** Small preview images for menus (buy menu / inventory). */
+  /** Buy-menu and inventory pictures: made once at build time (tools/thumbs.mjs → assets/thumbs/<id>.webp), so phones
+   *  do not open a second WebGL context holding a copy of every weapon texture. */
+  useStaticThumbs() {
+    for (const def of Object.values(WEAPONS)) if (this.modelFor(def)) this.thumbs[def.id] = ver(`assets/thumbs/${def.id}.webp`);
+  }
   makeThumbs() {
     const r = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     r.setSize(320, 140);
@@ -36458,18 +36464,38 @@ async function boot() {
   resize();
   ui.loading(0.02, "Modeller indiriliyor\u2026");
   assets.texTier = settings.texQuality || "2k";
-  renderer.domElement.addEventListener("webglcontextlost", () => {
+  let lostTimer = 0;
+  let lostNote = null;
+  renderer.domElement.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
     const next = settings.texQuality === "4k" ? "2k" : "1k";
     if (settings.texQuality !== next) {
       settings.texQuality = next;
       saveSettings(settings);
       setTimeout(() => location.reload(), 300);
+      return;
     }
+    if (!lostNote) {
+      lostNote = document.createElement("div");
+      lostNote.style.cssText = "position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(8,10,14,.92);color:#e9edf3;font:600 18px Barlow,system-ui,sans-serif;text-align:center;padding:24px";
+      lostNote.textContent = "Cihaz\u0131n grafik belle\u011Fi doldu. Oyun birka\xE7 saniye i\xE7inde yeniden ba\u015Flat\u0131l\u0131yor\u2026";
+      document.body.appendChild(lostNote);
+    }
+    clearTimeout(lostTimer);
+    lostTimer = window.setTimeout(() => location.reload(), 4e3);
+  });
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    clearTimeout(lostTimer);
+    lostNote?.remove();
+    lostNote = null;
   });
   await assets.load(renderer, (f, t) => ui.loading(0.05 + f * 0.7, `Modeller indiriliyor\u2026 ${t}`));
   ui.loading(0.78, "\xD6nizlemeler haz\u0131rlan\u0131yor\u2026");
   await frameWait();
-  assets.makeThumbs();
+  if (/[?&]makethumbs\b/.test(location.search)) {
+    assets.makeThumbs();
+    window.__thumbs = assets.thumbs;
+  } else assets.useStaticThumbs();
   sprites = spriteTextures();
   fx = new Effects(sprites);
   vm = new ViewModel(assets, sprites.flash);
