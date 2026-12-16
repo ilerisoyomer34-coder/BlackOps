@@ -80,7 +80,7 @@ select{font:15px Barlow,system-ui,sans-serif;background:#1a1f28;color:var(--ink)
 </style>
 <div id="menu" class="screen">
   <nav>
-    <div class="logo">TACTICAL <b>STRIKE</b><small>Rekabetçi taktik FPS • Sürüm 16.12.2026 · 5aeaf5</small></div>
+    <div class="logo">TACTICAL <b>STRIKE</b><small>Rekabetçi taktik FPS • Sürüm 16.12.2026 · 42900c</small></div>
     <button data-go="play" class="sel">Oyna</button>
     <button data-go="play" data-mode="competitive">Rekabetçi</button>
     <button data-go="play" data-mode="casual">Sıradan</button>
@@ -286,6 +286,25 @@ body.touch #buy p.sub{display:none}
 .steps{margin:0;padding-left:20px;line-height:1.8}
 </style>
 <div id="rotate"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="18.5" r="1" fill="currentColor"/></svg><b>Telefonu yan çevir</b><span>Tactical Strike yatay ekranda oynanır.</span></div>
-<script type="module" src="game.js?v=5aeaf5070c"></script>
+<script>
+// Always run the newest build, even when a phone or app keeps an old copy of this page:
+// version.json is never cached; if it names another build, the fresh page is fetched and written over this one,
+// then game.js?v=<build> is loaded (a new address for every build, so no cache can hand out older code).
+(function () {
+  var BAKED = '42900cfb96';
+  function boot(v) { import('./game.js?v=' + v).catch(function (e) { var t = document.getElementById('loadText'); if (t) t.textContent = 'Yükleme hatası: ' + (e && e.message || e); }); }
+  function fresh(v) {
+    if (v === BAKED || window.__tsFresh) return boot(v);
+    window.__tsFresh = 1;
+    fetch('index.html?b=' + v, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (html) {
+      if (html.indexOf("'" + v + "'") < 0) return boot(v);
+      var go = function () { document.open(); document.write(html); document.close(); };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+    }).catch(function () { boot(v); });
+  }
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (j) { fresh(j && j.v || BAKED); }).catch(function () { boot(BAKED); });
+})();
+</script>
 </body>
 </html>

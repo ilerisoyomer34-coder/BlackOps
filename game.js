@@ -24477,11 +24477,13 @@ function initPWA() {
       location.reload();
     }
   });
-  addEventListener("load", () => {
+  const register = () => {
     navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" }).then((r) => r.update().catch(() => {
     })).catch(() => {
     });
-  });
+  };
+  if (document.readyState === "complete") register();
+  else addEventListener("load", register);
 }
 function cacheLoadedAssets() {
   if (!("serviceWorker" in navigator) || !navigator.serviceWorker.getRegistration) return;

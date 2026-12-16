@@ -16,7 +16,8 @@ await esbuild.build({ entryPoints: ['src/main.ts'], bundle: true, format: 'esm',
 const jsV = crypto.createHash('sha1').update(fs.readFileSync('dist/game.js')).digest('hex').slice(0, 10);
 // index.html: game.js?v=<hash> so no browser or proxy cache can hand out an older build; version shown in the menu
 fs.writeFileSync('dist/index.html', fs.readFileSync('public/index.html', 'utf8')
-  .replace('src="game.js"', `src="game.js?v=${jsV}"`).replace('__VERSION__', `${date} · ${jsV.slice(0, 6)}`));
+  .replace("'__JSV__'", `'${jsV}'`).replace('__VERSION__', `${date} · ${jsV.slice(0, 6)}`));
+fs.writeFileSync('dist/version.json', JSON.stringify({ v: jsV }) + '\n');
 // PWA: manifest, icons, service worker stamped with the build and asset hashes
 fs.copyFileSync('public/manifest.webmanifest', 'dist/manifest.webmanifest');
 fs.cpSync('public/icons', 'dist/icons', { recursive: true });
